@@ -46,6 +46,8 @@ function gridPose(distance = 0, lateral = 0): RiderPose {
 export class Race {
   readonly renderer: T.WebGLRenderer
   readonly input = new Set<string>()
+  readonly touchInput = new Set<string>()
+  touchSteering = 0
   private readonly audio = new RaceAudio()
   private readonly camera = new T.PerspectiveCamera(49, 1, 0.12, 1200)
   private readonly worlds: World[]
@@ -64,6 +66,10 @@ export class Race {
   private readonly cameraOffset = new T.Vector3()
   private readonly cameraLookOffset = new T.Vector3()
   private readonly onState: (state: RaceState) => void
+
+  private isPressed(key: string) {
+    return this.input.has(key) || this.touchInput.has(key)
+  }
 
   constructor(canvas: HTMLCanvasElement, onState: (state: RaceState) => void) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
@@ -220,10 +226,11 @@ export class Race {
     }
     const previousTime = this.time
     this.time += dt
+    const keyboardSteering = +this.input.has('ArrowRight') - +this.input.has('ArrowLeft')
     const controls = {
-      steering: +this.input.has('ArrowRight') - +this.input.has('ArrowLeft'),
-      gas: this.input.has('ArrowUp'),
-      brake: this.input.has('ArrowDown'),
+      steering: keyboardSteering || this.touchSteering,
+      gas: this.isPressed('ArrowUp'),
+      brake: this.isPressed('ArrowDown'),
     }
     const { progress, impact } = drive(player, this.handling, route, getRouteDistance(player.distance), controls, dt)
     if (impact > 0) this.audio.impact('barrier', impact)
@@ -298,7 +305,8 @@ export class Race {
     this.camera.lookAt(look.copy(frame.point).add(this.cameraLookOffset))
     const filmOffset = startView && this.camera.aspect > 1.36 ? -9.2 : 0
     this.camera.filmOffset = this.resetCamera ? filmOffset : T.MathUtils.damp(this.camera.filmOffset, filmOffset, 6, dt)
-    this.camera.fov = 49 + speedRatio * 8
+    const portraitFov = T.MathUtils.lerp(49, 68, T.MathUtils.clamp((1 - this.camera.aspect) / 0.45, 0, 1))
+    this.camera.fov = portraitFov + speedRatio * 8
     this.camera.updateProjectionMatrix()
     this.resetCamera = false
     this.renderer.render(scene, this.camera)
@@ -308,7 +316,7 @@ export class Race {
     const { riders, route } = this.world
     const player = riders[0]
     const count = this.phase === 'countdown' ? String(Math.ceil(this.countdown)) : this.phase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
-    const braking = this.phase === 'racing' && this.input.has('ArrowDown')
+    const braking = this.phase === 'racing' && this.isPressed('ArrowDown')
     const ahead = riders.slice(1).filter(rider => {
       if (player.finish !== null) return rider.finish !== null && rider.finish <= player.finish
       return rider.distance > player.distance
@@ -321,7 +329,7 @@ export class Race {
       finalLap: lap === laps,
       won: ahead.length === 0,
       speedRatio: player.speed / maxSpeed,
-      throttle: !braking && this.input.has('ArrowUp'),
+      throttle: !braking && this.isPressed('ArrowUp'),
       braking,
       onCurb: curbGripLoss(player.lateral) > 0.05,
       scraping: this.handling.barrier !== 0,

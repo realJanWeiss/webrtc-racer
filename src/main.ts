@@ -61,9 +61,15 @@ app.innerHTML = `
           <button type="button" class="plain-button" id="return">Zur Streckenauswahl</button>
         </div>
       </div>
-      <div class="touch-controls" aria-label="Touch-Steuerung">
-        <div><button type="button" data-key="ArrowLeft" aria-label="Links lenken">←</button><button type="button" data-key="ArrowRight" aria-label="Rechts lenken">→</button></div>
-        <div><button type="button" data-key="ArrowDown" aria-label="Bremsen">↓</button><button type="button" data-key="ArrowUp" aria-label="Gas geben">↑</button></div>
+      <div class="touch-controls" role="group" aria-label="Touch-Steuerung">
+        <div id="steering-stick" class="steering-stick" role="group" aria-label="Analoger Lenkjoystick für die linke Hand">
+          <span class="stick-track" aria-hidden="true"></span>
+          <span class="stick-thumb" aria-hidden="true"></span>
+        </div>
+        <div id="pedals" class="touch-pad" role="group" aria-label="Gas und Bremse für die rechte Hand">
+          <button type="button" tabindex="-1" data-key="ArrowDown" aria-label="Bremsen">Bremse</button>
+          <button type="button" tabindex="-1" data-key="ArrowUp" aria-label="Gas geben">Gas</button>
+        </div>
       </div>
     </section>
     <section class="selection" aria-labelledby="selection-title">
@@ -86,6 +92,7 @@ app.innerHTML = `
   </main>
   <dialog id="controls-dialog" aria-labelledby="controls-title">
     <div class="dialog-heading"><h2 id="controls-title">Steuerung</h2><button class="outline-button" id="close-help" type="button" aria-label="Schließen">${icons.close}</button></div>
+    <p class="touch-help">Zieh den Joystick mit dem linken Daumen nach links oder rechts. Je weiter du ihn aus der Mitte ziehst, desto stärker lenkst du ein. Halte mit dem rechten Daumen Gas oder Bremse gedrückt. Tippe oben auf die Pausentaste, um das Rennen anzuhalten.</p>
     <dl>
       <div><dt>Gas geben</dt><dd><kbd>↑</kbd></dd></div>
       <div><dt>Bremsen</dt><dd><kbd>↓</kbd></dd></div>
@@ -114,6 +121,13 @@ const startButton = element<HTMLButtonElement>('start')
 const overlay = element('overlay')
 const continueButton = element<HTMLButtonElement>('continue')
 const speedBars = [...element('speed-bars').children]
+const steeringStick = element('steering-stick')
+const stickThumb = steeringStick.querySelector<HTMLElement>('.stick-thumb')!
+const pedals = element('pedals')
+const pedalButtons = [...pedals.querySelectorAll<HTMLButtonElement>('button')]
+const pedalPointers = new Map<number, string | undefined>()
+let steeringPointer: number | undefined
+const touchDevice = matchMedia('(any-pointer: coarse)')
 let selected = 0
 let phase: RaceState['phase'] = 'ready'
 let race: Race | undefined
@@ -173,6 +187,11 @@ function renderState(state: RaceState) {
   const previous = phase
   phase = state.phase
   if (stage.dataset.phase !== phase) {
+    if (phase !== 'countdown' && phase !== 'racing') {
+      resetSteering()
+      pedalPointers.clear()
+      updatePedals()
+    }
     stage.dataset.phase = phase
     pauseButton.hidden = phase !== 'racing' && phase !== 'countdown'
     overlay.hidden = phase !== 'paused' && phase !== 'finished'
@@ -215,7 +234,20 @@ function select(index: number) {
 
 function start() {
   race?.start()
+  focusStage()
+}
+
+function focusStage() {
   stage.focus({ preventScroll: true })
+  if (touchDevice.matches) scrollStageIntoView()
+}
+
+function scrollStageIntoView() {
+  const { top, bottom } = stage.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const visibleTop = viewport?.offsetTop ?? 0
+  const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight)
+  if (top < visibleTop || bottom > visibleBottom) stage.scrollIntoView({ block: 'nearest' })
 }
 
 stage.tabIndex = -1
@@ -239,7 +271,7 @@ continueButton.addEventListener('click', () => {
   if (phase === 'finished') start()
   else {
     race?.togglePause()
-    stage.focus({ preventScroll: true })
+    focusStage()
   }
 })
 element('return').addEventListener('click', () => {
@@ -261,7 +293,7 @@ window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.repeat && ['countdown', 'racing', 'paused'].includes(phase)) {
     event.preventDefault()
     race?.togglePause()
-    if (phase !== 'paused') stage.focus({ preventScroll: true })
+    if (phase !== 'paused') focusStage()
   }
   if (!keys.has(event.key) || !['countdown', 'racing'].includes(phase)) return
   event.preventDefault()
@@ -273,14 +305,76 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) race?.blur()
 })
 
-document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach(button => {
-  const key = button.dataset.key!
-  button.addEventListener('pointerdown', event => {
-    event.preventDefault()
-    button.setPointerCapture(event.pointerId)
-    race?.input.add(key)
-  })
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    button.addEventListener(event, () => race?.input.delete(key))
-  }
+function canStartTouch(event: PointerEvent) {
+  return event.button === 0 && !dialog.open && (phase === 'countdown' || phase === 'racing')
+}
+
+function moveSteering(clientX: number) {
+  const { left, width } = steeringStick.getBoundingClientRect()
+  const travel = (width - stickThumb.offsetWidth) / 2 - 8
+  const axis = Math.max(-1, Math.min(1, (clientX - left - width / 2) / travel))
+  const deadZone = 0.12
+  const strength = Math.max(0, (Math.abs(axis) - deadZone) / (1 - deadZone))
+  if (race) race.touchSteering = Math.sign(axis) * strength
+  steeringStick.style.setProperty('--stick-offset', `${axis * travel}px`)
+}
+
+function resetSteering() {
+  steeringPointer = undefined
+  if (race) race.touchSteering = 0
+  steeringStick.classList.remove('held')
+  steeringStick.style.removeProperty('--stick-offset')
+}
+
+steeringStick.addEventListener('pointerdown', event => {
+  if (!canStartTouch(event) || steeringPointer !== undefined) return
+  event.preventDefault()
+  steeringStick.setPointerCapture(event.pointerId)
+  steeringPointer = event.pointerId
+  steeringStick.classList.add('held')
+  moveSteering(event.clientX)
 })
+steeringStick.addEventListener('pointermove', event => {
+  if (event.pointerId === steeringPointer) moveSteering(event.clientX)
+})
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+  steeringStick.addEventListener(type, event => {
+    if (event.pointerId === steeringPointer) resetSteering()
+  })
+}
+steeringStick.addEventListener('contextmenu', event => event.preventDefault())
+
+function updatePedals() {
+  const pressed = new Set(pedalPointers.values())
+  for (const button of pedalButtons) {
+    const key = button.dataset.key!
+    const held = pressed.has(key)
+    button.classList.toggle('held', held)
+    if (held) race?.touchInput.add(key)
+    else race?.touchInput.delete(key)
+  }
+}
+
+pedals.addEventListener('pointerdown', event => {
+  if (!canStartTouch(event)) return
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-key]')
+  if (!button) return
+  event.preventDefault()
+  pedals.setPointerCapture(event.pointerId)
+  pedalPointers.set(event.pointerId, button.dataset.key)
+  updatePedals()
+})
+pedals.addEventListener('pointermove', event => {
+  if (!pedalPointers.has(event.pointerId)) return
+  const button = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>('[data-key]')
+  const key = button && pedals.contains(button) ? button.dataset.key : undefined
+  if (key === pedalPointers.get(event.pointerId)) return
+  pedalPointers.set(event.pointerId, key)
+  updatePedals()
+})
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+  pedals.addEventListener(type, event => {
+    if (pedalPointers.delete(event.pointerId)) updatePedals()
+  })
+}
+pedals.addEventListener('contextmenu', event => event.preventDefault())
