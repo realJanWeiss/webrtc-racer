@@ -1,6 +1,6 @@
 import { MathUtils } from 'three'
-import { roadHalf } from './tracks'
-import type { Route } from './tracks'
+import { roadHalf } from './route.ts'
+import type { Route } from './route.ts'
 
 const { clamp, damp, euclideanModulo, lerp, smoothstep } = MathUtils
 export const maxSpeed = 76
@@ -26,7 +26,7 @@ export function createHandling() {
 }
 
 type Handling = ReturnType<typeof createHandling>
-type Controls = { steering: number; gas: boolean; brake: boolean }
+export type Controls = { steering: number; gas: boolean; brake: boolean }
 
 export const curbGripLoss = (lateral: number) => smoothstep(Math.abs(lateral), roadHalf - 0.45, wall)
 

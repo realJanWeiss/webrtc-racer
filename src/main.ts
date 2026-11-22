@@ -1,7 +1,10 @@
 import './style.css'
-import { colors, getRouteDistance, laps, Race } from './race'
+import { Race } from './race'
 import type { RaceState } from './race'
-import { tracks } from './tracks'
+import { minimumPlayers } from './lan-protocol'
+import type { ClientMessage, Lobby, ServerMessage } from './lan-protocol'
+import { tracks } from './route'
+import { colors, getRouteDistance, idleControls, laps } from './simulation'
 
 const icons = {
   keyboard: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/></svg>',
@@ -31,7 +34,7 @@ app.innerHTML = `
       <div class="screen-shade"></div>
       <div class="hud">
         <div class="race-stats">
-          <div class="stat"><span>POSITION</span><div><strong id="position">03</strong><small> / 04</small></div></div>
+          <div class="stat"><span>POSITION</span><div><strong id="position">03</strong><small id="rider-count"> / 04</small></div></div>
           <div class="stat"><span>RUNDE</span><div><strong id="lap">01</strong><small> / 03</small></div></div>
         </div>
         <div class="map-box">
@@ -43,7 +46,10 @@ app.innerHTML = `
         <div class="track-type"><span></span><span id="track-type"></span></div>
         <h1 id="track-name"></h1>
         <div class="race-meta"><span>${icons.flag} ${laps} Runden</span><span>${icons.riders} 3 Gegner</span></div>
-        <button class="primary-button" type="button" id="start">${icons.play} Rennen starten</button>
+        <div class="race-actions">
+          <button class="primary-button" type="button" id="start">${icons.play} Einzelrennen</button>
+          <button class="outline-button" type="button" id="lan">${icons.riders} LAN-Multiplayer</button>
+        </div>
         <p id="error" role="alert" hidden>Die 3D-Ansicht benötigt WebGL 2. Aktiviere die Hardwarebeschleunigung oder öffne das Spiel in einem anderen Browser.</p>
       </div>
       <div class="speedometer" aria-label="Geschwindigkeit">
@@ -51,6 +57,7 @@ app.innerHTML = `
         <div class="speed-bars" id="speed-bars" aria-hidden="true">${'<i></i>'.repeat(14)}</div>
       </div>
       <button type="button" id="pause" class="stage-pause outline-button" aria-label="Rennen pausieren" hidden>${icons.pause}</button>
+      <button type="button" id="lan-exit" class="stage-pause outline-button" aria-label="LAN-Rennen verlassen" title="LAN-Rennen verlassen" hidden>${icons.close}</button>
       <div id="countdown" class="countdown" role="status"></div>
       <div id="overlay" class="overlay" hidden>
         <div class="overlay-panel">
@@ -96,6 +103,17 @@ app.innerHTML = `
       <span><kbd>Esc</kbd> Pause</span>
     </footer>
   </main>
+  <dialog id="lan-dialog" aria-labelledby="lan-title">
+    <div class="dialog-heading"><h2 id="lan-title">LAN-Multiplayer</h2></div>
+    <p id="lan-status" role="status"></p>
+    <label id="lan-track-label" hidden>Strecke
+      <select id="lan-track">${tracks.map((track, i) => `<option value="${i}">${track.name}</option>`).join('')}</select>
+    </label>
+    <div class="race-actions">
+      <button class="primary-button" type="button" id="lan-start" hidden>${icons.play} Rennen starten</button>
+      <button class="outline-button" type="button" id="lan-leave">Zurück</button>
+    </div>
+  </dialog>
   <dialog id="controls-dialog" aria-labelledby="controls-title">
     <div class="dialog-heading"><h2 id="controls-title">Steuerung</h2><button class="outline-button" id="close-help" type="button" aria-label="Schließen">${icons.close}</button></div>
     <p class="touch-help">Zieh den Joystick mit dem linken Daumen nach links oder rechts. Je weiter du ihn aus der Mitte ziehst, desto stärker lenkst du ein. Halte mit dem rechten Daumen Gas oder Bremse gedrückt. Tippe oben auf die Pausentaste, um das Rennen anzuhalten.</p>
@@ -124,6 +142,13 @@ const metrics = {
 }
 const pauseButton = element<HTMLButtonElement>('pause')
 const startButton = element<HTMLButtonElement>('start')
+const lanButton = element<HTMLButtonElement>('lan')
+const lanDialog = element<HTMLDialogElement>('lan-dialog')
+const lanStatus = element('lan-status')
+const lanTrack = element<HTMLSelectElement>('lan-track')
+const lanStart = element<HTMLButtonElement>('lan-start')
+const lanLeave = element<HTMLButtonElement>('lan-leave')
+const lanExit = element<HTMLButtonElement>('lan-exit')
 const overlay = element('overlay')
 const rotationPrompt = element('rotate-phone')
 const continueButton = element<HTMLButtonElement>('continue')
@@ -139,6 +164,9 @@ const touchPortrait = matchMedia('(any-pointer: coarse) and (orientation: portra
 let selected = 0
 let phase: RaceState['phase'] = 'ready'
 let race: Race | undefined
+let lanSocket: WebSocket | undefined
+let lobby: Lobby | undefined
+let onlineRace: number | undefined
 let mapShape: Path2D
 let mapRoute: RaceState['route'] | undefined
 let project: (x: number, z: number) => [number, number]
@@ -150,7 +178,7 @@ function formatTime(seconds: number) {
   return `${digits(Math.floor(ms / 60000))}:${digits(Math.floor(ms / 1000) % 60)}.${digits(ms % 1000, 3)}`
 }
 
-function drawMap({ route, riders }: RaceState) {
+function drawMap({ route, riders, slot }: RaceState) {
   if (route !== mapRoute) {
     mapRoute = route
     const xs = route.points.map(point => point.x)
@@ -178,12 +206,13 @@ function drawMap({ route, riders }: RaceState) {
   ctx.fillRect(startX - 1.4, startY - 5.5, 2.8, 11)
   for (let i = riders.length - 1; i >= 0; i--) {
     const rider = riders[i]
+    if (!rider.active) continue
     const { point } = route.frame(getRouteDistance(rider.distance), rider.lateral * 2)
     ctx.beginPath()
-    ctx.arc(...project(point.x, point.z), i === 0 ? 5.4 : 3.7, 0, Math.PI * 2)
+    ctx.arc(...project(point.x, point.z), i === slot ? 5.4 : 3.7, 0, Math.PI * 2)
     ctx.fillStyle = colors[i]
     ctx.fill()
-    if (i === 0) {
+    if (i === slot) {
       ctx.strokeStyle = '#fff'
       ctx.lineWidth = 1.6
       ctx.stroke()
@@ -194,6 +223,12 @@ function drawMap({ route, riders }: RaceState) {
 function renderState(state: RaceState) {
   const previous = phase
   phase = state.phase
+  const online = onlineRace !== undefined
+  const active = phase === 'racing' || phase === 'countdown'
+  const riderCount = state.riders.filter(rider => rider.active).length
+  pauseButton.hidden = online || !active
+  lanExit.hidden = !online || !active
+  cards.forEach(card => { card.disabled = online || (phase !== 'ready' && phase !== 'finished') })
   const wasWaitingForLandscape = !rotationPrompt.hidden
   if (wasWaitingForLandscape !== state.waitingForLandscape) {
     rotationPrompt.hidden = !state.waitingForLandscape
@@ -204,20 +239,22 @@ function renderState(state: RaceState) {
   if (stage.dataset.phase !== phase) {
     if (phase !== 'countdown' && phase !== 'racing') resetTouchControls()
     stage.dataset.phase = phase
-    pauseButton.hidden = phase !== 'racing' && phase !== 'countdown'
     overlay.hidden = phase !== 'paused' && phase !== 'finished'
-    cards.forEach(card => { card.disabled = phase !== 'ready' && phase !== 'finished' })
     if (phase === 'paused' || phase === 'finished') {
       const finished = phase === 'finished'
       if (finished) exitRaceFullscreen()
       element('overlay-label').textContent = finished ? 'Ziel erreicht' : 'Rennen pausiert'
-      element('overlay-title').textContent = finished ? (state.position === 1 ? 'Gewonnen!' : `Platz ${state.position} von 4`) : 'Pause'
       element('overlay-detail').textContent = finished ? `${tracks[selected].name} · ${formatTime(state.time)}` : ''
-      continueButton.innerHTML = icons.play + (finished ? 'Nochmal fahren' : 'Weiterfahren')
+      continueButton.innerHTML = icons.play + (online ? 'Zur LAN-Lobby' : finished ? 'Nochmal fahren' : 'Weiterfahren')
+      element('return').textContent = online ? 'LAN-Spiel verlassen' : 'Zur Streckenauswahl'
       if (!dialog.open && document.hasFocus()) continueButton.focus({ preventScroll: true })
     }
     if (previous === 'countdown' && phase === 'racing') stage.focus({ preventScroll: true })
   }
+  if (phase === 'finished') {
+    element('overlay-title').textContent = state.position === 1 ? 'Gewonnen!' : `Platz ${state.position} von ${riderCount}`
+  } else if (phase === 'paused') element('overlay-title').textContent = 'Pause'
+  element('rider-count').textContent = ` / ${digits(riderCount)}`
   const values = {
     position: digits(state.position),
     lap: digits(state.lap),
@@ -233,7 +270,7 @@ function renderState(state: RaceState) {
   drawMap(state)
 }
 
-function select(index: number) {
+function showTrack(index: number) {
   selected = index
   const track = tracks[index]
   element('track-type').textContent = track.location
@@ -241,7 +278,91 @@ function select(index: number) {
   element('track-name').innerHTML = `${first}<br><em>${second}</em>`
   stage.dataset.track = track.id
   cards.forEach((card, i) => card.setAttribute('aria-pressed', String(i === index)))
+}
+
+function select(index: number) {
+  showTrack(index)
   race?.select(index)
+}
+
+function sendLan(message: ClientMessage) {
+  if (lanSocket?.readyState === WebSocket.OPEN) lanSocket.send(JSON.stringify(message))
+}
+
+function refreshLobby() {
+  if (!lobby) return
+  const isHost = lobby.slot === lobby.host
+  const canStart = lobby.phase === 'ready' || lobby.phase === 'finished'
+  const playerCount = lobby.players.length
+  element('lan-track-label').hidden = !canStart || !isHost
+  lanStart.hidden = !canStart || !isHost
+  lanStart.disabled = playerCount < minimumPlayers
+  lanLeave.textContent = 'LAN-Spiel verlassen'
+  const message = !canStart ? 'Das Rennen läuft noch.'
+    : playerCount < minimumPlayers ? 'Warte auf mindestens eine weitere Person.'
+    : isHost ? 'Wähle die Strecke und starte das Rennen.' : 'Warte auf den Rennstart.'
+  lanStatus.textContent = `${playerCount} von ${colors.length} Fahrerplätzen belegt. ${message}`
+}
+
+function leaveLan() {
+  const socket = lanSocket
+  lanSocket = undefined
+  lobby = undefined
+  lanDialog.close()
+  socket?.close()
+  if (onlineRace !== undefined) {
+    onlineRace = undefined
+    resetTouchControls()
+    select(selected)
+  }
+}
+
+function joinLan() {
+  if (!race || lanSocket) return
+  race.unlockAudio()
+  race.setPortrait(touchPortrait.matches)
+  lanTrack.value = String(selected)
+  lanStart.hidden = true
+  element('lan-track-label').hidden = true
+  lanLeave.textContent = 'Zurück'
+  lanStatus.textContent = 'Verbinde mit dem LAN-Spiel …'
+  lanDialog.showModal()
+  const url = new URL('/ws', location.href)
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = new WebSocket(url)
+  lanSocket = socket
+  let errorMessage: string | undefined
+  socket.addEventListener('message', ({ data }) => {
+    if (lanSocket !== socket) return
+    const message: ServerMessage = JSON.parse(data)
+    if (message.type === 'lobby') {
+      lobby = message
+      refreshLobby()
+    } else if (message.type === 'snapshot' && lobby && race) {
+      const starting = onlineRace !== message.race
+      if (starting) {
+        onlineRace = message.race
+        race.blur()
+        resetTouchControls()
+        showTrack(message.track)
+        lanDialog.close()
+      }
+      race.applySnapshot(message, lobby.slot)
+      if (starting) focusStage()
+    } else if (message.type === 'error') errorMessage = message.message
+  })
+  socket.addEventListener('close', () => {
+    if (lanSocket !== socket) return
+    const wasConnected = lobby !== undefined
+    leaveLan()
+    lanStart.hidden = true
+    element('lan-track-label').hidden = true
+    lanLeave.textContent = 'Zurück'
+    lanStatus.textContent = errorMessage ?? (wasConnected
+      ? 'Verbindung zum LAN-Spiel verloren.'
+      : 'Der LAN-Server ist unter dieser Adresse nicht erreichbar.')
+    lanDialog.showModal()
+  })
 }
 
 function start() {
@@ -288,14 +409,31 @@ try {
   console.error(error)
   element('error').hidden = false
   startButton.disabled = true
+  lanButton.disabled = true
 }
 
 cards.forEach((card, index) => card.addEventListener('click', () => select(index)))
 touchPortrait.addEventListener('change', event => race?.setPortrait(event.matches))
 startButton.addEventListener('click', start)
+lanButton.addEventListener('click', joinLan)
+lanStart.addEventListener('click', () => sendLan({ type: 'start', track: Number(lanTrack.value) }))
+lanLeave.addEventListener('click', leaveLan)
+lanExit.addEventListener('click', leaveLan)
+lanDialog.addEventListener('cancel', event => {
+  event.preventDefault()
+  leaveLan()
+})
+window.setInterval(() => {
+  if (onlineRace === undefined || !race || (phase !== 'countdown' && phase !== 'racing')) return
+  const controls = dialog.open || document.hidden || !document.hasFocus() ? idleControls : race.controls()
+  sendLan({ type: 'input', controls })
+}, 33)
 pauseButton.addEventListener('click', () => race?.togglePause())
 continueButton.addEventListener('click', () => {
-  if (phase === 'finished') start()
+  if (onlineRace !== undefined) {
+    refreshLobby()
+    lanDialog.showModal()
+  } else if (phase === 'finished') start()
   else {
     race?.togglePause()
     enterRaceFullscreen()
@@ -303,7 +441,8 @@ continueButton.addEventListener('click', () => {
   }
 })
 element('return').addEventListener('click', async () => {
-  select(selected)
+  if (onlineRace === undefined) select(selected)
+  else leaveLan()
   await exitRaceFullscreen()
   cards[selected].focus({ preventScroll: true })
 })
@@ -318,8 +457,8 @@ dialog.addEventListener('close', () => {
 
 const keys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 window.addEventListener('keydown', event => {
-  if (dialog.open || !rotationPrompt.hidden) return
-  if (event.key === 'Escape' && !event.repeat && ['countdown', 'racing', 'paused'].includes(phase)) {
+  if (dialog.open || lanDialog.open || !rotationPrompt.hidden) return
+  if (onlineRace === undefined && event.key === 'Escape' && !event.repeat && ['countdown', 'racing', 'paused'].includes(phase)) {
     event.preventDefault()
     race?.togglePause()
     if (phase !== 'paused') focusStage()

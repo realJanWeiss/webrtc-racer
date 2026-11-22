@@ -1,0 +1,149 @@
+import { MathUtils } from 'three'
+import { createHandling, drive, riderContact, routeGap } from './physics.ts'
+import type { Controls } from './physics.ts'
+import type { Route } from './route.ts'
+
+const startLine = 19
+export const laps = 3
+export const colors = ['#67d8ff', '#ff547f', '#ffd264', '#ad8bff']
+const grid = [[-9.6, 1.35], [-3, -2.45], [-6.9, 3.25], [-12, -1.9]]
+const botSpeeds = [65, 61.5, 58]
+const botLanes = [-2.85, 2.6, -0.36]
+export const idleControls: Controls = { steering: 0, gas: false, brake: false }
+
+export type RiderPose = {
+  distance: number
+  lateral: number
+  speed: number
+  lean: number
+  pitch: number
+  heading: number
+  travelHeading: number
+  wheelAngle: number
+  scraping: boolean
+  finish: number | null
+  active: boolean
+}
+
+export type Impact = { slot: number; kind: 'barrier' | 'rider'; strength: number }
+
+export const getRouteDistance = (distance: number) => distance + startLine
+
+export function gridPoses(): RiderPose[] {
+  return grid.map(([distance, lateral]) => ({
+    distance, lateral, speed: 0, lean: 0, pitch: 0, heading: 0, travelHeading: 0,
+    wheelAngle: 0, scraping: false, finish: null, active: true,
+  }))
+}
+
+export function racePosition(riders: readonly RiderPose[], slot: number) {
+  const player = riders[slot]
+  return 1 + riders.filter((rider, index) => {
+    if (!rider.active || index === slot) return false
+    if (player.finish !== null) {
+      return rider.finish !== null && (rider.finish < player.finish || (rider.finish === player.finish && index < slot))
+    }
+    return rider.finish !== null || rider.distance > player.distance
+  }).length
+}
+
+export class Simulation {
+  readonly riders = gridPoses()
+  time = 0
+  private readonly handling = grid.map(() => createHandling())
+  private readonly contacts = new Set<number>()
+  private readonly humans: Set<number>
+
+  constructor(route: Route, humanSlots: readonly number[]) {
+    this.route = route
+    this.humans = new Set(humanSlots)
+  }
+
+  private readonly route: Route
+
+  abandon(slot: number) {
+    const rider = this.riders[slot]
+    if (rider.finish === null) rider.active = false
+  }
+
+  step(dt: number, inputs: ReadonlyMap<number, Controls>, impact: (event: Impact) => void) {
+    const { route, riders } = this
+    const previousTime = this.time
+    this.time += dt
+    const finish = route.length * laps
+    const previous = riders.map(rider => ({ speed: rider.speed, distance: rider.distance, finish: rider.finish }))
+    const advance = (rider: RiderPose, movement: number) => {
+      const remaining = finish - rider.distance
+      rider.distance += movement
+      if (rider.finish === null && movement > 0 && movement >= remaining) {
+        rider.finish = previousTime + dt * remaining / movement
+      }
+    }
+
+    for (const slot of this.humans) {
+      const rider = riders[slot]
+      if (!rider.active || rider.finish !== null) continue
+      const { progress, impact: strength } = drive(rider, this.handling[slot], route, getRouteDistance(rider.distance), inputs.get(slot) ?? idleControls, dt)
+      advance(rider, progress)
+      if (strength > 0) impact({ slot, kind: 'barrier', strength })
+    }
+
+    let botIndex = 0
+    for (const [slot, rider] of riders.entries()) {
+      if (this.humans.has(slot)) continue
+      const index = botIndex++
+      const distance = getRouteDistance(rider.distance)
+      const frame = route.frame(distance)
+      const ahead = route.frame(distance + 19).direction
+      const turn = frame.direction.angleTo(ahead)
+      const targetSpeed = Math.max(37, botSpeeds[index] - turn * 61 + Math.sin(distance / 49 + index * 2) * 3)
+      rider.speed = MathUtils.damp(rider.speed, targetSpeed, rider.speed < targetSpeed ? 0.77 : 2.4, dt)
+      let lane = botLanes[index] + Math.sin(distance / 38 + index * 2) * 1.06
+      for (const humanSlot of this.humans) {
+        const human = riders[humanSlot]
+        if (!human.active || previous[humanSlot].finish !== null) continue
+        const gap = routeGap(previous[humanSlot].distance, rider.distance, route.length)
+        if (Math.abs(gap) < 13 && Math.abs(lane - human.lateral) < 1.35) {
+          lane += lane >= human.lateral ? 1.9 : -1.9
+          break
+        }
+      }
+      rider.lateral = MathUtils.damp(rider.lateral, lane, 2.4, dt)
+      advance(rider, rider.speed * dt)
+      rider.lean = MathUtils.clamp(ahead.dot(frame.right) * -1.2, -0.49, 0.49)
+    }
+
+    for (const slot of this.humans) {
+      const rider = riders[slot]
+      const handling = this.handling[slot]
+      if (!rider.active || previous[slot].finish !== null) continue
+      for (const [otherSlot, other] of riders.entries()) {
+        if (otherSlot === slot || !other.active) continue
+        const otherIsHuman = this.humans.has(otherSlot)
+        if (otherIsHuman && (otherSlot < slot || previous[otherSlot].finish !== null)) continue
+        const key = Math.min(slot, otherSlot) * grid.length + Math.max(slot, otherSlot)
+        const inContact = this.contacts.has(key)
+        const before = { speed: rider.speed, distance: rider.distance, lateral: rider.lateral }
+        const contact = riderContact(rider, handling, other, route.length, inContact)
+        if (contact.touching) this.contacts.add(key)
+        else this.contacts.delete(key)
+        if (contact.impact > 0) {
+          impact({ slot, kind: 'rider', strength: contact.impact })
+          if (otherIsHuman) {
+            const response = riderContact(other, this.handling[otherSlot], before, route.length, false)
+            impact({ slot: otherSlot, kind: 'rider', strength: response.impact })
+          }
+        }
+      }
+    }
+
+    for (const [slot, rider] of riders.entries()) {
+      if (!rider.active || (this.humans.has(slot) && previous[slot].finish !== null)) continue
+      if (this.humans.has(slot)) {
+        const { lean, pitch, heading, travelHeading, barrier } = this.handling[slot]
+        Object.assign(rider, { lean, pitch, heading, travelHeading, scraping: barrier !== 0 })
+      }
+      rider.wheelAngle -= (previous[slot].speed + rider.speed) * 0.5 * dt / 0.63
+    }
+  }
+}

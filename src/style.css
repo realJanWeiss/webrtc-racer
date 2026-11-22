@@ -114,6 +114,8 @@ main { padding: 26px 0 20px; }
 .primary-button:hover { filter: brightness(1.14); }
 .primary-button:active { transform: translateY(1px); }
 .primary-button:disabled { opacity: .45; }
+.race-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.race-actions .outline-button { min-height: 48px; }
 #error { margin-top: 10px; max-width: 330px; font-size: 14px; }
 
 .speedometer {
@@ -199,6 +201,9 @@ dialog::backdrop { background: #060b17b8; backdrop-filter: blur(4px); }
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; }
 .dialog-heading h2 { font: italic 950 28px var(--display); letter-spacing: -.065em; }
 #close-help { padding: 0 8px; }
+#lan-status { color: var(--muted); line-height: 1.5; }
+#lan-track-label { display: block; margin-bottom: 14px; }
+#lan-track { margin-left: 8px; padding: 7px; border: 1px solid #405473; border-radius: 4px; background: #151e2f; color: inherit; font: inherit; }
 dialog dl { margin: 17px 0 0; }
 dialog dl div { display: flex; justify-content: space-between; align-items: center; padding-block: 10px; border-top: 1px solid #2b3953; }
 dialog dd { margin: 0; }
