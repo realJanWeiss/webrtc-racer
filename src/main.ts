@@ -198,6 +198,7 @@ function renderState(state: RaceState) {
     cards.forEach(card => { card.disabled = phase !== 'ready' && phase !== 'finished' })
     if (phase === 'paused' || phase === 'finished') {
       const finished = phase === 'finished'
+      if (finished) exitRaceFullscreen()
       element('overlay-label').textContent = finished ? 'Ziel erreicht' : 'Rennen pausiert'
       element('overlay-title').textContent = finished ? (state.position === 1 ? 'Gewonnen!' : `Platz ${state.position} von 4`) : 'Pause'
       element('overlay-detail').textContent = finished ? `${tracks[selected].name} · ${formatTime(state.time)}` : ''
@@ -233,13 +234,27 @@ function select(index: number) {
 }
 
 function start() {
-  race?.start()
+  if (!race) return
+  race.start()
+  enterRaceFullscreen()
   focusStage()
+}
+
+function enterRaceFullscreen() {
+  if (document.fullscreenEnabled && !document.fullscreenElement) {
+    void stage.requestFullscreen().catch(() => {})
+  }
+}
+
+function exitRaceFullscreen() {
+  if (document.fullscreenElement === stage) {
+    return document.exitFullscreen().catch(() => {})
+  }
 }
 
 function focusStage() {
   stage.focus({ preventScroll: true })
-  if (touchDevice.matches) scrollStageIntoView()
+  if (touchDevice.matches && document.fullscreenElement !== stage) scrollStageIntoView()
 }
 
 function scrollStageIntoView() {
@@ -271,11 +286,13 @@ continueButton.addEventListener('click', () => {
   if (phase === 'finished') start()
   else {
     race?.togglePause()
+    enterRaceFullscreen()
     focusStage()
   }
 })
-element('return').addEventListener('click', () => {
+element('return').addEventListener('click', async () => {
   select(selected)
+  await exitRaceFullscreen()
   cards[selected].focus({ preventScroll: true })
 })
 element('help').addEventListener('click', () => {
@@ -301,6 +318,9 @@ window.addEventListener('keydown', event => {
 })
 window.addEventListener('keyup', event => race?.input.delete(event.key))
 window.addEventListener('blur', () => race?.blur())
+stage.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement !== stage) race?.blur()
+})
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) race?.blur()
 })
