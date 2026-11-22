@@ -28,6 +28,7 @@ type World = ReturnType<typeof createWorld> & { riders: Rider[] }
 
 export type RaceState = {
   phase: Phase
+  waitingForLandscape: boolean
   speed: number
   lap: number
   position: number
@@ -54,6 +55,7 @@ export class Race {
   private world: World
   private phase: Phase = 'ready'
   private resumePhase: 'countdown' | 'racing' = 'racing'
+  private portrait = false
   private time = 0
   private countdown = 0
   private previous: number | undefined
@@ -89,11 +91,20 @@ export class Race {
     new ResizeObserver(() => this.resize()).observe(canvas)
   }
 
-  start() {
+  start(portrait: boolean) {
     this.audio.unlock()
     this.resetGrid()
+    this.portrait = portrait
     this.phase = 'countdown'
     this.countdown = 3
+    this.publish()
+  }
+
+  setPortrait(portrait: boolean) {
+    this.portrait = portrait
+    if (this.phase !== 'countdown' && this.phase !== 'racing') return
+    this.previous = undefined
+    this.input.clear()
     this.publish()
   }
 
@@ -148,15 +159,15 @@ export class Race {
     this.renderer.setAnimationLoop((now: number) => {
       const dt = Math.min((now - (this.previous ?? now)) / 1000, 0.1)
       this.previous = now
-      const active = this.phase === 'countdown' || this.phase === 'racing'
+      const active = !this.portrait && (this.phase === 'countdown' || this.phase === 'racing')
       if (!active && !this.resetCamera) return
       let raceTime = dt
-      if (this.phase === 'countdown') {
+      if (active && this.phase === 'countdown') {
         this.countdown -= dt
         raceTime = Math.max(0, -this.countdown)
         if (this.countdown <= 0) this.phase = 'racing'
       }
-      if (this.phase === 'racing') {
+      if (active && this.phase === 'racing') {
         this.accumulator += raceTime
         while (this.accumulator >= physicsStep && this.phase === 'racing') {
           this.update(physicsStep)
@@ -315,7 +326,9 @@ export class Race {
   private publish() {
     const { riders, route } = this.world
     const player = riders[0]
-    const count = this.phase === 'countdown' ? String(Math.ceil(this.countdown)) : this.phase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
+    const waitingForLandscape = this.portrait && (this.phase === 'countdown' || this.phase === 'racing')
+    const audiblePhase = waitingForLandscape ? 'paused' : this.phase
+    const count = audiblePhase === 'countdown' ? String(Math.ceil(this.countdown)) : audiblePhase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
     const braking = this.phase === 'racing' && this.isPressed('ArrowDown')
     const ahead = riders.slice(1).filter(rider => {
       if (player.finish !== null) return rider.finish !== null && rider.finish <= player.finish
@@ -323,7 +336,7 @@ export class Race {
     })
     const lap = Math.min(laps, Math.floor(Math.max(0, player.distance) / route.length) + 1)
     this.audio.update({
-      phase: this.phase,
+      phase: audiblePhase,
       count,
       lap,
       finalLap: lap === laps,
@@ -336,6 +349,7 @@ export class Race {
     })
     this.onState({
       phase: this.phase,
+      waitingForLandscape,
       speed: Math.round(player.speed * 3.6),
       lap,
       position: ahead.length + 1,

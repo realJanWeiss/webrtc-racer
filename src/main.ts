@@ -71,6 +71,12 @@ app.innerHTML = `
           <button type="button" tabindex="-1" data-key="ArrowUp" aria-label="Gas geben">Gas</button>
         </div>
       </div>
+      <div id="rotate-phone" class="overlay rotate-phone" role="status" hidden>
+        <div class="overlay-panel">
+          <h2>Dreh dein Handy</h2>
+          <p>Halte dein Gerät im Querformat, um zu fahren.</p>
+        </div>
+      </div>
     </section>
     <section class="selection" aria-labelledby="selection-title">
       <h2 id="selection-title">${icons.flag} Strecke wählen</h2>
@@ -119,6 +125,7 @@ const metrics = {
 const pauseButton = element<HTMLButtonElement>('pause')
 const startButton = element<HTMLButtonElement>('start')
 const overlay = element('overlay')
+const rotationPrompt = element('rotate-phone')
 const continueButton = element<HTMLButtonElement>('continue')
 const speedBars = [...element('speed-bars').children]
 const steeringStick = element('steering-stick')
@@ -128,6 +135,7 @@ const pedalButtons = [...pedals.querySelectorAll<HTMLButtonElement>('button')]
 const pedalPointers = new Map<number, string | undefined>()
 let steeringPointer: number | undefined
 const touchDevice = matchMedia('(any-pointer: coarse)')
+const touchPortrait = matchMedia('(any-pointer: coarse) and (orientation: portrait)')
 let selected = 0
 let phase: RaceState['phase'] = 'ready'
 let race: Race | undefined
@@ -186,12 +194,15 @@ function drawMap({ route, riders }: RaceState) {
 function renderState(state: RaceState) {
   const previous = phase
   phase = state.phase
+  const wasWaitingForLandscape = !rotationPrompt.hidden
+  if (wasWaitingForLandscape !== state.waitingForLandscape) {
+    rotationPrompt.hidden = !state.waitingForLandscape
+    stage.toggleAttribute('data-rotate', state.waitingForLandscape)
+    if (state.waitingForLandscape) resetTouchControls()
+    else if (phase === 'countdown' || phase === 'racing') focusStage()
+  }
   if (stage.dataset.phase !== phase) {
-    if (phase !== 'countdown' && phase !== 'racing') {
-      resetSteering()
-      pedalPointers.clear()
-      updatePedals()
-    }
+    if (phase !== 'countdown' && phase !== 'racing') resetTouchControls()
     stage.dataset.phase = phase
     pauseButton.hidden = phase !== 'racing' && phase !== 'countdown'
     overlay.hidden = phase !== 'paused' && phase !== 'finished'
@@ -235,7 +246,7 @@ function select(index: number) {
 
 function start() {
   if (!race) return
-  race.start()
+  race.start(touchPortrait.matches)
   enterRaceFullscreen()
   focusStage()
 }
@@ -280,6 +291,7 @@ try {
 }
 
 cards.forEach((card, index) => card.addEventListener('click', () => select(index)))
+touchPortrait.addEventListener('change', event => race?.setPortrait(event.matches))
 startButton.addEventListener('click', start)
 pauseButton.addEventListener('click', () => race?.togglePause())
 continueButton.addEventListener('click', () => {
@@ -306,7 +318,7 @@ dialog.addEventListener('close', () => {
 
 const keys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 window.addEventListener('keydown', event => {
-  if (dialog.open) return
+  if (dialog.open || !rotationPrompt.hidden) return
   if (event.key === 'Escape' && !event.repeat && ['countdown', 'racing', 'paused'].includes(phase)) {
     event.preventDefault()
     race?.togglePause()
@@ -326,7 +338,7 @@ document.addEventListener('visibilitychange', () => {
 })
 
 function canStartTouch(event: PointerEvent) {
-  return event.button === 0 && !dialog.open && (phase === 'countdown' || phase === 'racing')
+  return event.button === 0 && !dialog.open && rotationPrompt.hidden && (phase === 'countdown' || phase === 'racing')
 }
 
 function moveSteering(clientX: number) {
@@ -344,6 +356,12 @@ function resetSteering() {
   if (race) race.touchSteering = 0
   steeringStick.classList.remove('held')
   steeringStick.style.removeProperty('--stick-offset')
+}
+
+function resetTouchControls() {
+  resetSteering()
+  pedalPointers.clear()
+  updatePedals()
 }
 
 steeringStick.addEventListener('pointerdown', event => {
