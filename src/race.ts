@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { createBike } from './bike'
+import { RaceAudio } from './race-audio'
 import { createWorld, roadHalf, tracks } from './tracks'
 import type { Route } from './tracks'
 
@@ -26,7 +27,6 @@ export type RaceState = {
   position: number
   time: number
   count: string
-  barrier: -1 | 0 | 1
   riders: Rider[]
   route: Route
 }
@@ -36,6 +36,7 @@ export const getRouteDistance = (distance: number) => distance + startLine
 export class Race {
   readonly renderer: T.WebGLRenderer
   readonly input = new Set<string>()
+  private readonly audio = new RaceAudio()
   private readonly camera = new T.PerspectiveCamera(49, 1, 0.12, 1200)
   private readonly worlds: World[]
   private world: World
@@ -48,6 +49,7 @@ export class Race {
   private playerHeading = 0
   private turnRate = 0
   private barrier: -1 | 0 | 1 = 0
+  private readonly riderContacts = new Set<Rider>()
   private resetCamera = true
   private cameraTarget = new T.Vector3()
   private readonly onState: (state: RaceState) => void
@@ -71,6 +73,7 @@ export class Race {
   }
 
   start() {
+    this.audio.unlock()
     this.resetGrid()
     this.phase = 'countdown'
     this.countdown = 3
@@ -87,6 +90,7 @@ export class Race {
 
   togglePause() {
     if (this.phase === 'paused') {
+      this.audio.unlock()
       this.phase = this.resumePhase
     } else if (this.phase === 'racing' || this.phase === 'countdown') {
       this.resumePhase = this.phase
@@ -164,6 +168,7 @@ export class Race {
     this.playerHeading = 0
     this.turnRate = 0
     this.barrier = 0
+    this.riderContacts.clear()
     this.resetCamera = true
   }
 
@@ -182,8 +187,8 @@ export class Race {
     const roadDistance = getRouteDistance(player.distance)
     const frame = route.frame(roadDistance)
     const speedRatio = player.speed / maxSpeed
-    const maxTurnRate = Math.min(3.1, 1.05 + player.speed * 0.065)
-    this.turnRate = T.MathUtils.damp(this.turnRate, steering * maxTurnRate, 14, dt)
+    const maxTurnRate = Math.min(2.55, 0.9 + player.speed * 0.052)
+    this.turnRate = T.MathUtils.damp(this.turnRate, steering * maxTurnRate, 11, dt)
     const heading = T.MathUtils.clamp(this.playerHeading + this.turnRate * dt, -1.35, 1.35)
     this.playerHeading = heading
 
@@ -213,6 +218,7 @@ export class Race {
     if (Math.abs(lateral) >= wall) {
       const side = lateral > 0 ? 1 : -1
       if (this.barrier !== side) {
+        this.audio.impact(player.speed / maxSpeed)
         player.speed *= 0.62
         if (this.playerHeading * side > 0) this.playerHeading *= 0.55
       }
@@ -259,8 +265,15 @@ export class Race {
       }
       rider.lateral = T.MathUtils.damp(rider.lateral, lane, 2.4, dt)
       if (Math.abs(gap) < 2.1 && Math.abs(rider.lateral - player.lateral) < 0.9) {
+        if (!this.riderContacts.has(rider)) {
+          const relativeSpeed = Math.abs(player.speed - rider.speed)
+          this.audio.impact(0.12 + relativeSpeed / maxSpeed)
+          this.riderContacts.add(rider)
+        }
         player.speed = Math.max(0, player.speed - 22 * dt)
         this.playerHeading += (player.lateral >= rider.lateral ? 1 : -1) * 0.85 * dt
+      } else {
+        this.riderContacts.delete(rider)
       }
       advance(rider, rider.speed * dt)
       this.place(rider, T.MathUtils.clamp(b.dot(route.frame(distance).right) * -1.2, -0.49, 0.49), dt)
@@ -304,6 +317,16 @@ export class Race {
   private publish() {
     const { riders, route } = this.world
     const player = riders[0]
+    const count = this.phase === 'countdown' ? String(Math.ceil(this.countdown)) : this.phase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
+    const active = this.phase === 'countdown' || this.phase === 'racing'
+    const braking = this.phase === 'racing' && this.input.has('ArrowDown')
+    this.audio.update(
+      active,
+      this.phase === 'paused' ? undefined : count,
+      player.speed / maxSpeed,
+      active && !braking && this.input.has('ArrowUp'),
+      braking,
+    )
     const ahead = riders.slice(1).filter(rider => {
       if (player.finish !== null) return rider.finish !== null && rider.finish <= player.finish
       return rider.distance > player.distance
@@ -314,8 +337,7 @@ export class Race {
       lap: Math.min(laps, Math.floor(Math.max(0, player.distance) / route.length) + 1),
       position: ahead.length + 1,
       time: this.time,
-      count: this.phase === 'countdown' ? String(Math.ceil(this.countdown)) : this.phase === 'racing' && this.time < 0.66 ? 'LOS!' : '',
-      barrier: this.barrier,
+      count,
       riders,
       route,
     })

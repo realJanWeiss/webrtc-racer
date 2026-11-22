@@ -52,7 +52,6 @@ app.innerHTML = `
       </div>
       <button type="button" id="pause" class="stage-pause outline-button" aria-label="Rennen pausieren" hidden>${icons.pause}</button>
       <div id="countdown" class="countdown" role="status"></div>
-      <div id="barrier-message" class="barrier-message" role="status"></div>
       <div id="overlay" class="overlay" hidden>
         <div class="overlay-panel">
           <div id="overlay-label" class="track-type"></div>
@@ -93,7 +92,7 @@ app.innerHTML = `
       <div><dt>Lenken</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
       <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
-    <p class="control-tip">Lenke in die Kurve ein und bremse vor engen Kurven. An der Leitplanke verlierst du Tempo.</p>
+    <p class="control-tip">Lenke in die Kurve ein und bremse vor engen Kurven.</p>
   </dialog>
 `
 
@@ -109,7 +108,6 @@ const metrics = {
   time: element('time'),
   speed: element('speed'),
   count: element('countdown'),
-  barrier: element('barrier-message'),
 }
 const pauseButton = element<HTMLButtonElement>('pause')
 const startButton = element<HTMLButtonElement>('start')
@@ -195,9 +193,6 @@ function renderState(state: RaceState) {
     time: formatTime(state.time),
     speed: digits(state.speed, 3),
     count: state.count,
-    barrier: phase === 'racing' && state.barrier
-      ? `Leitplanke · nach ${state.barrier > 0 ? 'links' : 'rechts'} lenken`
-      : '',
   }
   for (const key of Object.keys(values) as (keyof typeof values)[]) {
     if (metrics[key].textContent !== values[key]) metrics[key].textContent = values[key]
