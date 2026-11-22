@@ -7,6 +7,7 @@ import type { Route } from './tracks'
 const startLine = 19
 const maxSpeed = 76
 const wallSpeed = 24
+const curbEdge = roadHalf - 0.45
 export const laps = 3
 export const colors = ['#67d8ff', '#ff547f', '#ffd264', '#ad8bff']
 
@@ -192,7 +193,7 @@ export class Race {
     const heading = T.MathUtils.clamp(this.playerHeading + this.turnRate * dt, -1.35, 1.35)
     this.playerHeading = heading
 
-    const onCurb = Math.abs(player.lateral) > roadHalf - 0.45
+    const onCurb = Math.abs(player.lateral) > curbEdge
     const accel = brake ? -37 : gas ? 27 - 21 * speedRatio ** 1.4 : -8.5
     player.speed = T.MathUtils.clamp(player.speed + (accel - (onCurb ? 7 : 0)) * dt, 0, maxSpeed)
     const travel = player.speed * dt
@@ -218,7 +219,7 @@ export class Race {
     if (Math.abs(lateral) >= wall) {
       const side = lateral > 0 ? 1 : -1
       if (this.barrier !== side) {
-        this.audio.impact(player.speed / maxSpeed)
+        this.audio.impact('barrier', player.speed / maxSpeed)
         player.speed *= 0.62
         if (this.playerHeading * side > 0) this.playerHeading *= 0.55
       }
@@ -267,7 +268,7 @@ export class Race {
       if (Math.abs(gap) < 2.1 && Math.abs(rider.lateral - player.lateral) < 0.9) {
         if (!this.riderContacts.has(rider)) {
           const relativeSpeed = Math.abs(player.speed - rider.speed)
-          this.audio.impact(0.12 + relativeSpeed / maxSpeed)
+          this.audio.impact('rider', 0.12 + relativeSpeed / maxSpeed)
           this.riderContacts.add(rider)
         }
         player.speed = Math.max(0, player.speed - 22 * dt)
@@ -318,23 +319,28 @@ export class Race {
     const { riders, route } = this.world
     const player = riders[0]
     const count = this.phase === 'countdown' ? String(Math.ceil(this.countdown)) : this.phase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
-    const active = this.phase === 'countdown' || this.phase === 'racing'
     const braking = this.phase === 'racing' && this.input.has('ArrowDown')
-    this.audio.update(
-      active,
-      this.phase === 'paused' ? undefined : count,
-      player.speed / maxSpeed,
-      active && !braking && this.input.has('ArrowUp'),
-      braking,
-    )
     const ahead = riders.slice(1).filter(rider => {
       if (player.finish !== null) return rider.finish !== null && rider.finish <= player.finish
       return rider.distance > player.distance
     })
+    const lap = Math.min(laps, Math.floor(Math.max(0, player.distance) / route.length) + 1)
+    this.audio.update({
+      phase: this.phase,
+      count,
+      lap,
+      finalLap: lap === laps,
+      won: ahead.length === 0,
+      speedRatio: player.speed / maxSpeed,
+      throttle: !braking && this.input.has('ArrowUp'),
+      braking,
+      onCurb: Math.abs(player.lateral) > curbEdge,
+      scraping: this.barrier !== 0,
+    })
     this.onState({
       phase: this.phase,
       speed: Math.round(player.speed * 3.6),
-      lap: Math.min(laps, Math.floor(Math.max(0, player.distance) / route.length) + 1),
+      lap,
       position: ahead.length + 1,
       time: this.time,
       count,
