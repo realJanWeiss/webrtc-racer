@@ -134,7 +134,9 @@ main { padding: 26px 0 20px; }
 .speed-bars i.lit { background: var(--accent); box-shadow: 0 0 6px #6fddff83; }
 .speed-bars i.lit:nth-last-child(-n+3) { background: #ffc28f; }
 
-.stage-pause { position: absolute; top: 22px; right: 169px; min-width: 37px; padding: 0; }
+.stage-actions { position: absolute; top: 22px; right: 169px; display: flex; gap: 8px; }
+.stage-actions button { min-width: 37px; padding: 0; }
+.stage:fullscreen #lan-fullscreen { display: none; }
 .countdown {
   position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
   font: italic 950 clamp(78px, 13vw, 144px)/1 var(--display);
@@ -146,7 +148,7 @@ main { padding: 26px 0 20px; }
   background: #080d1ccc; backdrop-filter: blur(5px);
 }
 .rotate-phone { position: fixed; z-index: 1; background: #080d1cf2; }
-.stage[data-rotate] :is(.stage-pause, .countdown, .touch-controls) { visibility: hidden; }
+.stage[data-rotate] :is(.stage-actions, .countdown, .touch-controls) { visibility: hidden; }
 .overlay-panel {
   min-width: min(360px, 100%); padding: 30px 34px; text-align: center;
   border: 1px solid #42516a; border-radius: 10px; background: #121b2cf5;
@@ -232,7 +234,7 @@ dialog dd { margin: 0; }
   .map-box { width: 94px; padding-inline: 4px; }
   .timer { font-size: 10px; gap: 3px; }
   .timer svg { width: 11px; height: 11px; }
-  .stage-pause { top: 11px; right: 112px; }
+  .stage-actions { top: 11px; right: 112px; }
   .intro { inset-inline-start: 18px; bottom: 19px; }
   .intro h1 { font-size: clamp(48px, 12vw, 69px); margin: 10px 0 12px; }
   .race-meta { margin: 11px 0 13px; font-size: 12px; gap: 11px; }
@@ -299,7 +301,7 @@ dialog dd { margin: 0; }
   .touch-pad button[data-key="ArrowDown"] { color: #ffd0bd; border-color: #d79880; }
   .touch-pad button.held { background: #e0f5ff; color: #0c2035; border-color: #fff; }
   .stage:is([data-phase="racing"], [data-phase="countdown"]) .speedometer { right: 10px; bottom: 94px; }
-  .stage-pause { min-width: 44px; min-height: 44px; }
+  .stage-actions button { min-width: 44px; min-height: 44px; }
   .touch-help { display: block; margin-top: 14px; color: var(--muted); font-size: 14px; line-height: 1.5; }
 }
 
@@ -321,7 +323,7 @@ dialog dd { margin: 0; }
   .stat strong { font-size: 24px; }
   .stat > span { font-size: 8px; }
   .map-box { width: 100px; padding-inline: 5px; }
-  .stage-pause { top: 10px; right: 119px; }
+  .stage-actions { top: 10px; right: 119px; }
   .stage[data-phase="ready"] .speedometer { display: none; }
   .stage:is([data-phase="racing"], [data-phase="countdown"]) .speedometer {
     right: 50%; bottom: 10px; transform: translateX(50%);

@@ -15,6 +15,7 @@ const icons = {
   riders: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-16a3 3 0 0 1 0 6m1 4a4 4 0 0 1 3 4v2"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg>',
+  fullscreen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>',
 }
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -56,8 +57,11 @@ app.innerHTML = `
         <div class="speed-number"><span id="speed">000</span><small>KM/H</small></div>
         <div class="speed-bars" id="speed-bars" aria-hidden="true">${'<i></i>'.repeat(14)}</div>
       </div>
-      <button type="button" id="pause" class="stage-pause outline-button" aria-label="Rennen pausieren" hidden>${icons.pause}</button>
-      <button type="button" id="lan-exit" class="stage-pause outline-button" aria-label="LAN-Rennen verlassen" title="LAN-Rennen verlassen" hidden>${icons.close}</button>
+      <div class="stage-actions">
+        <button type="button" id="pause" class="outline-button" aria-label="Rennen pausieren" hidden>${icons.pause}</button>
+        <button type="button" id="lan-fullscreen" class="outline-button" aria-label="Vollbild starten" title="Vollbild starten" hidden>${icons.fullscreen}</button>
+        <button type="button" id="lan-exit" class="outline-button" aria-label="LAN-Rennen verlassen" title="LAN-Rennen verlassen" hidden>${icons.close}</button>
+      </div>
       <div id="countdown" class="countdown" role="status"></div>
       <div id="overlay" class="overlay" hidden>
         <div class="overlay-panel">
@@ -149,6 +153,7 @@ const lanTrack = element<HTMLSelectElement>('lan-track')
 const lanStart = element<HTMLButtonElement>('lan-start')
 const lanLeave = element<HTMLButtonElement>('lan-leave')
 const lanExit = element<HTMLButtonElement>('lan-exit')
+const lanFullscreen = element<HTMLButtonElement>('lan-fullscreen')
 const overlay = element('overlay')
 const rotationPrompt = element('rotate-phone')
 const continueButton = element<HTMLButtonElement>('continue')
@@ -228,6 +233,7 @@ function renderState(state: RaceState) {
   const riderCount = state.riders.filter(rider => rider.active).length
   pauseButton.hidden = online || !active
   lanExit.hidden = !online || !active
+  lanFullscreen.hidden = lanExit.hidden || !document.fullscreenEnabled
   cards.forEach(card => { card.disabled = online || (phase !== 'ready' && phase !== 'finished') })
   const wasWaitingForLandscape = !rotationPrompt.hidden
   if (wasWaitingForLandscape !== state.waitingForLandscape) {
@@ -297,6 +303,7 @@ function refreshLobby() {
   element('lan-track-label').hidden = !canStart || !isHost
   lanStart.hidden = !canStart || !isHost
   lanStart.disabled = playerCount < minimumPlayers
+  if (canStart && lanStart.disabled && lanDialog.open) exitRaceFullscreen()
   lanLeave.textContent = 'LAN-Spiel verlassen'
   const message = !canStart ? 'Das Rennen läuft noch.'
     : playerCount < minimumPlayers ? 'Warte auf mindestens eine weitere Person.'
@@ -315,6 +322,7 @@ function leaveLan() {
     resetTouchControls()
     select(selected)
   }
+  return exitRaceFullscreen()
 }
 
 function joinLan() {
@@ -416,9 +424,17 @@ cards.forEach((card, index) => card.addEventListener('click', () => select(index
 touchPortrait.addEventListener('change', event => race?.setPortrait(event.matches))
 startButton.addEventListener('click', start)
 lanButton.addEventListener('click', joinLan)
-lanStart.addEventListener('click', () => sendLan({ type: 'start', track: Number(lanTrack.value) }))
+lanStart.addEventListener('click', () => {
+  if (lanSocket?.readyState !== WebSocket.OPEN) return
+  enterRaceFullscreen()
+  sendLan({ type: 'start', track: Number(lanTrack.value) })
+})
 lanLeave.addEventListener('click', leaveLan)
 lanExit.addEventListener('click', leaveLan)
+lanFullscreen.addEventListener('click', () => {
+  enterRaceFullscreen()
+  focusStage()
+})
 lanDialog.addEventListener('cancel', event => {
   event.preventDefault()
   leaveLan()
@@ -441,9 +457,10 @@ continueButton.addEventListener('click', () => {
   }
 })
 element('return').addEventListener('click', async () => {
-  if (onlineRace === undefined) select(selected)
-  else leaveLan()
-  await exitRaceFullscreen()
+  if (onlineRace === undefined) {
+    select(selected)
+    await exitRaceFullscreen()
+  } else await leaveLan()
   cards[selected].focus({ preventScroll: true })
 })
 element('help').addEventListener('click', () => {
@@ -471,6 +488,7 @@ window.addEventListener('keyup', event => race?.input.delete(event.key))
 window.addEventListener('blur', () => race?.blur())
 stage.addEventListener('fullscreenchange', () => {
   if (document.fullscreenElement !== stage) race?.blur()
+  else if (lanDialog.open && (!lobby || lanStart.disabled)) exitRaceFullscreen()
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) race?.blur()
