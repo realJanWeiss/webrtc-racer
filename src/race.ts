@@ -264,7 +264,6 @@ export class Race {
     bike.body.rotation.x = damp(bike.body.rotation.x, lerp(previousPose.pitch, rider.pitch, blend), 9, dt)
     const wheelAngle = lerp(previousPose.wheelAngle, rider.wheelAngle, blend)
     for (const wheel of bike.wheels) wheel.rotation.x = wheelAngle
-    return { frame, distance, lateral, heading }
   }
 
   private update(dt: number) {
@@ -285,34 +284,32 @@ export class Race {
   }
 
   private render(dt: number, onlineBlend?: number) {
-    const { route, scene, riders, updateScenery } = this.world
+    const { scene, riders, updateScenery } = this.world
     updateScenery?.(this.time)
     const slot = this.online?.slot ?? 0
     const player = riders[slot]
     const startView = this.phase === 'ready' || this.phase === 'finished'
     // Interpolate between the most recent simulation poses.
     const blend = onlineBlend ?? (startView ? 1 : this.accumulator / physicsStep)
-    const { frame, distance, lateral, heading } = this.place(player, blend, dt)
+    this.place(player, blend, dt)
     for (const rider of riders) {
       rider.bike.node.visible = rider.active
       if (rider !== player && rider.active) this.place(rider, blend, dt)
     }
     const { lerp } = T.MathUtils
     const speedRatio = lerp(player.previousPose.speed, player.speed, blend) / maxSpeed
-    const travelHeading = lerp(player.previousPose.travelHeading, player.travelHeading, blend)
-    const cameraHeading = lerp(travelHeading, heading, 0.35) * 0.4
-    const offset = frame.direction.clone().multiplyScalar(Math.cos(cameraHeading))
-      .addScaledVector(frame.right, Math.sin(cameraHeading))
-      .multiplyScalar(-6.35 - speedRatio * 1.85)
+    const bike = player.bike.node
+    const forward = new T.Vector3(0, 0, -1).applyEuler(bike.rotation)
+    const offset = forward.clone().multiplyScalar(-6.35 - speedRatio * 1.85)
     offset.y = 3.3 + speedRatio * 0.6
-    const look = route.frame(distance + 18 + 8 * speedRatio, lateral * 0.38).point.sub(frame.point)
+    const look = forward.multiplyScalar(18 + 8 * speedRatio)
     look.y = 2.35
     const smoothing = this.resetCamera ? 1 : 1 - Math.exp(-dt * 13)
     // Smooth the framing relative to the bike so straight-line travel adds no camera lag.
     this.cameraOffset.lerp(offset, smoothing)
     this.cameraLookOffset.lerp(look, smoothing)
-    this.camera.position.copy(frame.point).add(this.cameraOffset)
-    this.camera.lookAt(look.copy(frame.point).add(this.cameraLookOffset))
+    this.camera.position.copy(bike.position).add(this.cameraOffset)
+    this.camera.lookAt(look.copy(bike.position).add(this.cameraLookOffset))
     const filmOffset = startView && this.camera.aspect > 1.36 ? -9.2 : 0
     this.camera.filmOffset = this.resetCamera ? filmOffset : T.MathUtils.damp(this.camera.filmOffset, filmOffset, 6, dt)
     const portraitFov = T.MathUtils.lerp(49, 68, T.MathUtils.clamp((1 - this.camera.aspect) / 0.45, 0, 1))
