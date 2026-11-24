@@ -285,7 +285,8 @@ export class Race {
   }
 
   private render(dt: number, onlineBlend?: number) {
-    const { route, scene, riders } = this.world
+    const { route, scene, riders, updateScenery } = this.world
+    updateScenery?.(this.time)
     const slot = this.online?.slot ?? 0
     const player = riders[slot]
     const startView = this.phase === 'ready' || this.phase === 'finished'
