@@ -15,15 +15,15 @@ export function lanHttps() {
   if (!addresses.length) throw new Error('Connect the host to your LAN before starting LAN testing.')
 
   // Keep the signing key outside Vite's project root, and retain the same CA across Wi-Fi changes.
-  const data = join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'apex-moto')
+  const data = join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'webrtc-racer')
   const ca = join(data, 'lan-ca')
-  const certificate = 'apex-moto-lan.crt'
+  const certificate = 'webrtc-racer-lan.crt'
   if (!existsSync(ca)) {
     mkdirSync(data, { recursive: true, mode: 0o700 })
     const staging = mkdtempSync(join(data, 'new-ca-'))
     try {
       openssl(staging, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '1825',
-        '-subj', '/CN=APEX MOTO Local Testing CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0',
+        '-subj', '/CN=WebRTC racer Local Testing CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0',
         '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', 'ca.key', '-out', certificate])
       // Publish the certificate and key together, including on concurrent first launches.
       if (!existsSync(ca)) {
@@ -34,14 +34,14 @@ export function lanHttps() {
     }
   }
 
-  const work = mkdtempSync(join(tmpdir(), 'apex-moto-tls-'))
+  const work = mkdtempSync(join(tmpdir(), 'webrtc-racer-tls-'))
   try {
     const names = ['DNS:localhost', 'IP:127.0.0.1', ...addresses.map(ip => 'IP:' + ip)]
     writeFileSync(join(work, 'extensions.cnf'), [
       'basicConstraints=critical,CA:FALSE', 'keyUsage=critical,digitalSignature,keyEncipherment',
       'extendedKeyUsage=serverAuth', 'subjectAltName=' + names.join(','),
     ].join('\n'))
-    openssl(work, ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=APEX MOTO LAN',
+    openssl(work, ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=WebRTC racer LAN',
       '-keyout', 'server.key', '-out', 'server.csr'])
     openssl(work, ['x509', '-req', '-in', 'server.csr', '-CA', join(ca, certificate),
       '-CAkey', join(ca, 'ca.key'), '-set_serial', '0x' + randomBytes(16).toString('hex'),

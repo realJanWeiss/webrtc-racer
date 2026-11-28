@@ -2,7 +2,9 @@ import type { ClientMessage, ServerMessage } from './lan-protocol'
 
 // The URL fragment travels between players and is never sent to the static host.
 export const invitePrefix = '#einladung='
-const replyPrefix = 'apex1.'
+const replyPrefix = 'webrtc-racer1.'
+const raceChannel = 'webrtc-racer'
+const positionsChannel = 'webrtc-racer-positions'
 const invalidCode = 'Dieser Code ist ungültig. Bitte den vollständigen Code verwenden.'
 
 async function encodeSdp(sdp: string) {
@@ -69,8 +71,8 @@ export class LanPeer {
   }
 
   async invite() {
-    this.attach(this.connection.createDataChannel('apex-moto'))
-    this.attach(this.connection.createDataChannel('apex-positions', { ordered: false, maxRetransmits: 0 }))
+    this.attach(this.connection.createDataChannel(raceChannel))
+    this.attach(this.connection.createDataChannel(positionsChannel, { ordered: false, maxRetransmits: 0 }))
     const sdp = await this.gather(await this.connection.createOffer())
     const url = new URL(location.href)
     url.hash = invitePrefix + this.id + '.' + await encodeSdp(sdp)
@@ -126,9 +128,9 @@ export class LanPeer {
   }
 
   private attach(channel: RTCDataChannel) {
-    if (channel.label === 'apex-positions' && !this.positions) {
+    if (channel.label === positionsChannel && !this.positions) {
       this.positions = channel
-    } else if (channel.label === 'apex-moto' && !this.channel) {
+    } else if (channel.label === raceChannel && !this.channel) {
       this.channel = channel
       channel.onopen = () => {
         clearTimeout(this.timeout)
