@@ -1,0 +1,12 @@
+button.closeHelp { padding: 0 8px; }
+
+.helpDialog dl { margin: 17px 0 0; }
+.helpDialog dl div { display: flex; justify-content: space-between; align-items: center; padding-block: 10px; border-top: 1px solid #2b3953; }
+.helpDialog dd { margin: 0; }
+.controlTip { border-top: 1px solid #2b3953; padding-top: 12px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+.touchHelp { display: none; }
+
+@media (any-pointer: coarse) {
+  .touchHelp { display: block; margin-top: 14px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+}

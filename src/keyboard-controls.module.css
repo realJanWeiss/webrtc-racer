@@ -1,0 +1,15 @@
+.keybar { display: flex; align-items: center; justify-content: center; gap: 22px; color: #a7b5cc; font-size: 12px; margin-top: 17px; }
+.keybar > span { display: flex; align-items: center; gap: 5px; }
+.key {
+  display: inline-grid; place-items: center; min-width: 23px; padding: 1px 5px 2px;
+  border: 1px solid #33415a; border-bottom-width: 2px; border-radius: 4px;
+  color: #d7e3f6; background: #151e2f; font: 650 12px/1.25 system-ui, sans-serif;
+}
+
+@media (max-width: 630px) {
+  .keybar { gap: 8px; flex-wrap: wrap; }
+}
+
+@media (any-pointer: coarse) and (max-width: 630px) {
+  .keybar { display: none; }
+}

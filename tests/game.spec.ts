@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-const stage = (page: Page) => page.locator('.stage')
+const stage = (page: Page) => page.locator('section[data-phase][data-track]')
 
 async function accelerate(page: Page) {
   await page.keyboard.down('ArrowUp')
@@ -39,11 +39,14 @@ test('the production page loads at a subpath and defers the engine and lobby', a
   await accelerate(page)
   await page.keyboard.press('Escape')
   await expect(stage(page)).toHaveAttribute('data-phase', 'paused')
-  await page.getByRole('button', { name: 'Weiterfahren' }).click()
+  const resume = page.getByRole('button', { name: 'Weiterfahren' })
+  await expect(resume).toBeFocused()
+  await resume.click()
   await expect(stage(page)).toHaveAttribute('data-phase', 'racing')
   await page.getByRole('button', { name: 'Rennen pausieren' }).click()
   await page.getByRole('button', { name: 'Zur Streckenauswahl' }).click()
   await expect(stage(page)).toHaveAttribute('data-phase', 'ready')
+  await expect(page.getByRole('button', { name: /Alpine Ring/ })).toBeFocused()
   expect(lobbyRequested).toBe(false)
 
   await page.getByRole('button', { name: 'LAN-Multiplayer' }).click()
@@ -80,15 +83,15 @@ test.describe('touch controls', () => {
         type: 'touchMove',
         touchPoints: [{ ...leftThumb, x: leftThumb.x + 16 }, rightThumb],
       })
-      await expect(stick).toHaveClass(/\bheld\b/)
-      await expect(gas).toHaveClass(/\bheld\b/)
+      await expect(stick).toHaveAttribute('data-held', '')
+      await expect(gas).toHaveAttribute('data-held', '')
       await expect.poll(() => stick.evaluate(node => node.style.getPropertyValue('--stick-offset'))).toBe('16px')
       await expect.poll(async () => Number(await page.locator('#speed').innerText())).toBeGreaterThan(10)
     } finally {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
-    await expect(stick).not.toHaveClass(/\bheld\b/)
-    await expect(gas).not.toHaveClass(/\bheld\b/)
+    await expect(stick).not.toHaveAttribute('data-held')
+    await expect(gas).not.toHaveAttribute('data-held')
   })
 })
 

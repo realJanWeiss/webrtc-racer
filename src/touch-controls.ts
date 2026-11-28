@@ -20,7 +20,7 @@ export function bindTouchControls(
   function publish() {
     const pressed = new Set(pedalPointers.values())
     for (const button of pedalButtons) {
-      button.classList.toggle('held', pressed.has(button.dataset.key))
+      button.toggleAttribute('data-held', pressed.has(button.dataset.key))
     }
     onChange({ steering, gas: pressed.has('ArrowUp'), brake: pressed.has('ArrowDown') })
   }
@@ -38,7 +38,7 @@ export function bindTouchControls(
   function resetSteering() {
     steeringPointer = undefined
     steering = 0
-    stick.classList.remove('held')
+    stick.removeAttribute('data-held')
     stick.style.removeProperty('--stick-offset')
   }
 
@@ -48,7 +48,7 @@ export function bindTouchControls(
     stick.setPointerCapture(event.pointerId)
     steeringOrigin = event.clientX
     steeringPointer = event.pointerId
-    stick.classList.add('held')
+    stick.setAttribute('data-held', '')
     moveSteering(event.clientX)
   }, listenerOptions)
   stick.addEventListener('pointermove', event => {

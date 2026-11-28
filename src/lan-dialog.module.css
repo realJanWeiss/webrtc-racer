@@ -1,0 +1,43 @@
+.lanStatus { color: var(--muted); line-height: 1.5; }
+.lanTrackLabel { display: block; margin-bottom: 14px; }
+.lanTrack { margin-left: 8px; padding: 7px; border: 1px solid #405473; border-radius: 4px; background: #151e2f; color: inherit; font: inherit; }
+
+dialog.lanDialog { width: min(470px, calc(100% - 24px)); max-height: 94dvh; padding: 0; overflow: hidden; }
+.lanDialog[open] { display: flex; flex-direction: column; }
+.lanNav { display: flex; flex: none; align-items: center; padding: 6px 14px 2px; }
+.lanNav button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 8px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.2;
+}
+.lanNav button:hover, .lanNav button:focus-visible { background: #1b2a40; color: #e1e8f6; }
+.lanNav span { font-size: 16px; line-height: 1; }
+.lanLeave { margin-inline-start: auto; }
+.lanDialogBody { overflow-y: auto; overscroll-behavior: contain; padding: 4px 22px 15px; }
+.lanStatus, .pairHint { margin: 10px 0 14px; line-height: 1.45; }
+.pairHint { font-size: 14px; }
+.lanPairing { margin-bottom: 16px; }
+.pairQr, .pairCamera { display: block; width: min(100%, 350px); height: auto; margin: 12px auto; }
+.pairQr { image-rendering: pixelated; }
+.pairCamera { max-height: 38dvh; object-fit: contain; background: #080d15; }
+.pairEntry { display: grid; gap: 5px; margin: 12px 0 8px; font-size: 14px; }
+.pairEntry textarea { width: 100%; padding: 8px; background: #0c1321; border: 1px solid #405473; color: inherit; border-radius: 4px; resize: vertical; }
+
+.pairMenu { display: grid; gap: 8px; margin-top: 16px; }
+.roleChoice {
+  position: relative; display: grid; gap: 3px; text-align: left; padding: 14px 42px 14px 16px;
+  color: inherit; background: #19273c; border: 1px solid #384d67; border-radius: 7px;
+}
+.roleChoice:hover, .roleChoice:focus-visible { border-color: var(--accent); background: #203349; }
+.roleChoice strong { font-size: 16px; }
+.roleChoice span { color: var(--muted); font-size: 13px; }
+.roleChoice::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 24px; }
+.pairStep { margin: 0 0 6px; color: var(--accent); font-size: 12px; font-weight: 700; }
+.pairStep:empty { display: none; }
+.pairScan { width: 100%; }
+.pairAlternative { padding-block: 10px; font-size: 14px; }
+.pairAlternative summary { cursor: pointer; color: var(--muted); }
+.pairAlternative[open] summary { margin-bottom: 8px; }
+.pairBack { margin-right: 14px; }
+.lanRoster { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 16px; padding: 0; }
+.lanRoster li { display: flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; }
+.lanRoster li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--rider-color); }

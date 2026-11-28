@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
-
-export const digits = (value: number, length = 2) => String(value).padStart(length, '0')
+import styles from './icon.module.css'
 
 const iconPaths = {
   keyboard: <><rect x="2.5" y="5.5" width="19" height="13" rx="2" /><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8" /></>,
@@ -15,5 +14,5 @@ const iconPaths = {
 } satisfies Record<string, ReactNode>
 
 export function Icon({ name }: { name: keyof typeof iconPaths }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true">{iconPaths[name]}</svg>
+  return <svg className={styles.icon} viewBox="0 0 24 24" aria-hidden="true">{iconPaths[name]}</svg>
 }

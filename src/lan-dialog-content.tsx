@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
 import { colors, isDrivingPhase, tracks } from './game-config'
 import { minimumPlayers, type Lobby } from './lan-protocol'
 import type { LanSession } from './lan-session'
 import { canInviteLanRider, canStartLanRace, pairingError, type LanView, type PairingRole, type PairingState } from './lan-view'
 import { scanQrCode } from './qr-camera'
-import { Icon } from './ui'
+import { OutlineButton, PlainButton, PlayButton, PrimaryButton } from './ui/buttons'
+import { DialogHeading } from './ui/dialog'
+import { RaceActions } from './ui/race-actions'
+import styles from './lan-dialog.module.css'
 
 type CodeScreen =
   | { kind: 'showing' | 'manual-copy' }
@@ -26,8 +29,75 @@ function lobbyStatus(lobby: Lobby) {
   return `${players.length} von ${colors.length} Fahrerplätzen belegt. ${message}`
 }
 
-export default function LanDialogContent({ view, getSession }: { view: LanView; getSession: () => LanSession | undefined }) {
-  const { pairing: state, lobby, invitation } = view
+type PairingScreenState = Exclude<PairingState, { phase: 'menu' | 'lobby' }>
+
+type SessionLookup = () => LanSession | undefined
+
+function PairingChoice({ label, children, ...props }: Pick<ComponentProps<'button'>, 'id' | 'hidden' | 'onClick' | 'children'> & {
+  label: string
+}) {
+  return <button {...props} type="button" className={styles.roleChoice}><strong>{label}</strong><span>{children}</span></button>
+}
+
+export default function LanDialogContent({ view, getSession }: { view: LanView; getSession: SessionLookup }) {
+  const { pairing, lobby, invitation } = view
+  const { phase } = pairing
+  if (phase !== 'menu' && phase !== 'lobby') {
+    return <PairingScreen key={view.pairingRevision} state={pairing} supported={view.supported} getSession={getSession} />
+  }
+
+  const canStart = canStartLanRace(lobby)
+  const status = !view.supported ? unsupported : view.status ??
+    (invitation ? acceptInvitation : lobby ? lobbyStatus(lobby) : initialStatus)
+
+  return (
+    <>
+      <DialogHeading id="lan-title" title={phase === 'menu' ? 'LAN-Multiplayer' : 'Rennlobby'} />
+      <p id="lan-status" className={styles.lanStatus} role="status">{status}</p>
+      <ul id="lan-roster" className={styles.lanRoster} aria-label="Verbundene Fahrer" hidden={!lobby}>
+        {lobby?.players.map(slot => (
+          <li key={slot} style={{ '--rider-color': colors[slot] } as CSSProperties}>
+            {slot === lobby.host ? 'Gastgeber' : `Fahrer ${slot + 1}`}{slot === lobby.slot && ' (du)'}
+          </li>
+        ))}
+      </ul>
+      <div id="lan-pairing" className={styles.lanPairing} hidden={!view.supported}>
+        {phase === 'menu' && (
+          <div id="pair-menu" className={styles.pairMenu}>
+            <PairingChoice id="pair-host" label="Spiel erstellen" hidden={!!invitation} onClick={() => getSession()?.pairing.hostGame()}>
+              Freunde einladen und die Strecke wählen
+            </PairingChoice>
+            <PairingChoice id="pair-join" label="Spiel beitreten" onClick={() => void getSession()?.joinFromButton()}>
+              Eine Einladung scannen oder öffnen
+            </PairingChoice>
+          </div>
+        )}
+        {canInviteLanRider(view) && (
+          <OutlineButton id="pair-invite" onClick={() => getSession()?.inviteRider()}>
+            Fahrer einladen
+          </OutlineButton>
+        )}
+      </div>
+      <label id="lan-track-label" className={styles.lanTrackLabel} hidden={!canStart}>Strecke
+        <select id="lan-track" className={styles.lanTrack} value={view.track} onChange={event => getSession()?.chooseTrack(Number(event.currentTarget.value))}>
+          {tracks.map((track, index) => <option key={track.id} value={index}>{track.name}</option>)}
+        </select>
+      </label>
+      <RaceActions>
+        <PlayButton id="lan-start" hidden={!canStart} disabled={!canStart || view.starting}
+          onClick={() => void getSession()?.start()}>
+          Rennen starten
+        </PlayButton>
+      </RaceActions>
+    </>
+  )
+}
+
+function PairingScreen({ state, supported, getSession }: {
+  state: PairingScreenState
+  supported: boolean
+  getSession: SessionLookup
+}) {
   const [screen, setScreen] = useState<CodeScreen>(() => state.phase === 'guest-entry' && state.error
     ? { kind: 'entry', error: state.error }
     : { kind: 'showing' })
@@ -149,90 +219,54 @@ export default function LanDialogContent({ view, getSession }: { view: LanView; 
   }
 
   const presentation = describePairing(state, screen)
-  const canStart = !presentation && canStartLanRace(lobby)
-  const status = !view.supported ? unsupported : view.status ??
-    (invitation ? acceptInvitation : lobby ? lobbyStatus(lobby) : initialStatus)
   return (
     <>
-      <p className="pair-step" id="pair-step">{presentation?.step}</p>
-      <div className="dialog-heading">
-        <h2 id="lan-title">{presentation?.title ?? (phase === 'menu' ? 'LAN-Multiplayer' : 'Rennlobby')}</h2>
-      </div>
-      <p id="lan-status" role="status" hidden={!!presentation}>{status}</p>
-      <ul id="lan-roster" aria-label="Verbundene Fahrer" hidden={!lobby || !!presentation}>
-        {lobby?.players.map(slot => (
-          <li key={slot} style={{ '--rider-color': colors[slot] } as CSSProperties}>
-            {slot === lobby.host ? 'Gastgeber' : `Fahrer ${slot + 1}`}{slot === lobby.slot && ' (du)'}
-          </li>
-        ))}
-      </ul>
-      <div id="lan-pairing" hidden={!view.supported}>
-        <div id="pair-menu" hidden={phase !== 'menu'}>
-          <button type="button" className="role-choice" id="pair-host" hidden={!!invitation} onClick={() => getSession()?.pairing.hostGame()}>
-            <strong>Spiel erstellen</strong><span>Freunde einladen und die Strecke wählen</span>
-          </button>
-          <button type="button" className="role-choice" id="pair-join" onClick={() => void getSession()?.joinFromButton()}>
-            <strong>Spiel beitreten</strong><span>Eine Einladung scannen oder öffnen</span>
-          </button>
-        </div>
-        <button type="button" className="outline-button" id="pair-invite" hidden={!canInviteLanRider(view)} onClick={() => getSession()?.inviteRider()}>
-          Fahrer einladen
-        </button>
-        <section id="pair-panel" hidden={!presentation} aria-label="Geräte verbinden">
-          <p id="pair-hint" role="status">{error ?? presentation?.hint}</p>
-          <canvas id="pair-qr" ref={canvas} role="img" hidden={!text || qrStatus !== 'ready' || scanning || entering}
+      <p className={styles.pairStep} id="pair-step">{presentation.step}</p>
+      <DialogHeading id="lan-title" title={presentation.title} />
+      <div id="lan-pairing" className={styles.lanPairing} hidden={!supported}>
+        <section id="pair-panel" aria-label="Geräte verbinden">
+          <p id="pair-hint" className={styles.pairHint} role="status">{error ?? presentation.hint}</p>
+          <canvas id="pair-qr" className={styles.pairQr} ref={canvas} role="img" hidden={!text || qrStatus !== 'ready' || scanning || entering}
             aria-label={isHost ? 'QR-Code mit Einladungslink' : 'QR-Code mit Antwort'} />
-          <video id="pair-camera" ref={video} muted playsInline hidden={!scanning || !screen.preview} aria-label="Kameravorschau" />
-          <div className="race-actions">
-            <button type="button" className="primary-button" id="pair-scan" hidden={!canReadCode}
+          <video id="pair-camera" className={styles.pairCamera} ref={video} muted playsInline hidden={!scanning || !screen.preview} aria-label="Kameravorschau" />
+          <RaceActions>
+            <PrimaryButton id="pair-scan" className={styles.pairScan} hidden={!canReadCode}
               disabled={busy || scanning} onClick={() => void scan()}>
               {isHost ? 'Antwort scannen' : 'Einladung scannen'}
-            </button>
-          </div>
-          <details id="pair-alternative" ref={alternatives} hidden={!text && !canReadCode}>
+            </PrimaryButton>
+          </RaceActions>
+          <details id="pair-alternative" className={styles.pairAlternative} ref={alternatives} hidden={!text && !canReadCode}>
             <summary>Ohne Kamera verbinden</summary>
-            <div className="race-actions">
-              <button type="button" className="outline-button" id="pair-copy" hidden={!text} disabled={busy} onClick={() => void copy()}>
+            <RaceActions>
+              <OutlineButton id="pair-copy" hidden={!text} disabled={busy} onClick={() => void copy()}>
                 {copied ? 'Kopiert' : isHost ? 'Link kopieren' : 'Antwort kopieren'}
-              </button>
-              <button type="button" className="outline-button" id="pair-paste" hidden={!canReadCode}
+              </OutlineButton>
+              <OutlineButton id="pair-paste" hidden={!canReadCode}
                 disabled={busy} onClick={() => changeScreen({ kind: 'entry' })}>
                 {isHost ? 'Antwort einfügen' : 'Einladungslink einfügen'}
-              </button>
-            </div>
+              </OutlineButton>
+            </RaceActions>
           </details>
-          <label id="pair-entry" hidden={!entering && !manualCopy}>
+          <label id="pair-entry" className={styles.pairEntry} hidden={!entering && !manualCopy}>
             <span>{manualCopy ? isHost ? 'Einladungslink zum Kopieren' : 'Antwort zum Kopieren' : isHost ? 'Antwort des Gastes' : 'Einladungslink'}</span>
             <textarea key={manualCopy ? 'copy' : 'entry'} ref={field} rows={2} spellCheck={false} autoCapitalize="off"
               readOnly={manualCopy} defaultValue={manualCopy ? text : ''} />
           </label>
-          <button type="button" className="outline-button" id="pair-submit" hidden={!entering} disabled={busy}
+          <OutlineButton id="pair-submit" hidden={!entering} disabled={busy}
             onClick={() => void submit(field.current?.value ?? '')}>
             {isHost ? 'Antwort bestätigen' : 'Einladung öffnen'}
-          </button>
-          <button type="button" className="plain-button" id="pair-back" hidden={!isHost || !text || (!scanning && !entering)} disabled={busy}
+          </OutlineButton>
+          <PlainButton id="pair-back" className={styles.pairBack} hidden={!isHost || !text || (!scanning && !entering)} disabled={busy}
             onClick={() => changeScreen({ kind: 'showing' })}>
             Einladung erneut zeigen
-          </button>
+          </PlainButton>
         </section>
-      </div>
-      <label id="lan-track-label" hidden={!canStart}>Strecke
-        <select id="lan-track" value={view.track} onChange={event => getSession()?.chooseTrack(Number(event.currentTarget.value))}>
-          {tracks.map((track, index) => <option key={track.id} value={index}>{track.name}</option>)}
-        </select>
-      </label>
-      <div className="race-actions">
-        <button type="button" className="primary-button" id="lan-start" hidden={!canStart} disabled={!canStart || view.starting}
-          onClick={() => void getSession()?.start()}>
-          <Icon name="play" /> Rennen starten
-        </button>
       </div>
     </>
   )
 }
 
-function describePairing(state: PairingState, screen: CodeScreen): { title: string; step?: string; hint?: string } | undefined {
-  if (state.phase === 'menu' || state.phase === 'lobby') return
+function describePairing(state: PairingScreenState, screen: CodeScreen): { title: string; step?: string; hint?: string } {
   if (state.phase === 'invite-error') return { title: 'Einladung beendet' }
   if (state.phase === 'connecting') return { title: 'Gast verbinden', hint: 'Antwort erhalten. Die Lobby öffnet sich automatisch …' }
   if (state.phase === 'preparing') {

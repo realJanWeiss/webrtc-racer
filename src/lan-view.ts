@@ -3,7 +3,9 @@ import { minimumPlayers, type Lobby } from './lan-protocol'
 
 export type PairingRole = 'host' | 'guest'
 export type PairingState =
-  | { phase: 'menu' | 'lobby' | 'connecting' }
+  | { phase: 'menu' }
+  | { phase: 'lobby' }
+  | { phase: 'connecting' }
   | { phase: 'guest-entry' | 'invite-error'; error?: string }
   | { phase: 'preparing'; role: PairingRole }
   | { phase: 'code'; role: PairingRole; text: string }

@@ -1,0 +1,8 @@
+.dialog {
+  width: min(390px, calc(100% - 36px)); padding: 21px 22px 15px;
+  border: 1px solid #405473; border-radius: 10px;
+  background: #131e31; color: #f1f4fb; box-shadow: 0 12px 52px #0008;
+}
+.dialog::backdrop { background: #060b17b8; backdrop-filter: blur(4px); }
+.dialogHeading { display: flex; align-items: center; justify-content: space-between; }
+.dialogHeading h2 { font: italic 950 28px var(--display); letter-spacing: -.065em; }

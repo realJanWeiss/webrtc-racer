@@ -1,0 +1,63 @@
+.topbar {
+  border-bottom: 1px solid #202b40;
+  background: #0d121f;
+}
+.topbarInner, .main { width: min(1320px, calc(100% - 88px)); margin-inline: auto; }
+.topbarInner { height: 67px; display: flex; align-items: center; justify-content: space-between; }
+.brand { display: block; width: clamp(162px, 37vw, 222px); height: auto; }
+
+.main { padding: 26px 0 20px; }
+
+.selection { margin-top: 22px; }
+.selection h2 { display: flex; gap: 9px; align-items: center; font-size: 18px; letter-spacing: -.025em; margin: 0 0 11px; }
+.selection h2 svg { color: var(--accent); width: 18px; height: 18px; }
+.trackGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.trackCard {
+  position: relative; display: flex; align-items: stretch; gap: 17px; text-align: left;
+  min-height: 100px; padding: 0 12px 0 0;
+  border: 1px solid #2c3950; border-radius: 7px; overflow: hidden;
+  background: #111a2a; color: #eff4fc;
+  transition: background .18s, border-color .18s;
+}
+.trackCard:hover:enabled { background: #17253a; border-color: #6b9dbe; }
+.trackCard[aria-pressed="true"] { border-color: #66c9eb; background: #152537; }
+.trackCard:disabled:not([aria-pressed="true"]) { opacity: .58; }
+.trackThumb { width: clamp(125px, 27%, 194px); flex: none; background: #232f49 center center / cover; position: relative; }
+.trackThumb::after { position: absolute; inset: 0; content: ""; background: linear-gradient(90deg, transparent 65%, #09122551); }
+.trackCardCopy { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; flex: 1; padding-block: 11px; }
+.trackCardCopy > span { font-size: 10px; line-height: 1.4; font-weight: 800; text-transform: uppercase; letter-spacing: .15em; color: #a2b5d0; }
+.trackCard[aria-pressed="true"] .trackCardCopy > span { color: var(--accent); }
+.trackCardCopy strong { font: italic 900 clamp(19px, 2.15vw, 28px)/1.16 var(--display); letter-spacing: -.058em; text-transform: uppercase; }
+.trackCardCopy small { margin-top: 4px; font-size: 12px; color: #b4c0d4; }
+.trackRadio { align-self: center; display: grid; place-items: center; width: 21px; height: 21px; margin-right: 4px; flex: none; border: 1px solid #61728c; border-radius: 50%; color: transparent; }
+.trackRadio svg { width: 14px; height: 14px; stroke-width: 2.35; }
+.trackCard[aria-pressed="true"] .trackRadio { border-color: var(--accent); background: var(--accent); color: #102332; }
+
+@media (min-width: 1550px) {
+  .main { padding-top: 34px; }
+}
+
+@media (max-width: 850px) {
+  .topbarInner, .main { width: calc(100% - 40px); }
+  .trackThumb { width: 26%; }
+}
+
+@media (max-width: 630px) {
+  .topbarInner, .main { width: calc(100% - 28px); }
+  .topbarInner { height: 59px; }
+  .main { padding-top: 14px; }
+  .selection { margin-top: 15px; }
+  .trackGrid { gap: 9px; }
+  .trackCard { flex-direction: column; min-height: 123px; padding: 0; gap: 0; }
+  .trackThumb { width: 100%; height: 59px; }
+  .trackCardCopy { padding: 6px 8px 8px; }
+  .trackCardCopy strong { font-size: clamp(16px, 4.4vw, 23px); }
+  .trackCardCopy small { display: none; }
+  .trackRadio { position: absolute; top: 6px; right: 1px; width: 18px; height: 18px; background: #131e31; }
+}
+
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  .topbarInner, .main { width: calc(100% - 24px); }
+  .topbarInner { height: 44px; }
+  .main { padding-top: 8px; }
+}

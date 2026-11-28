@@ -1,0 +1,26 @@
+.outlineButton {
+  display: inline-flex; gap: 9px; align-items: center; justify-content: center;
+  min-height: var(--outline-button-min-height, 37px); padding: 0 13px; border-radius: 5px;
+  background: #151d2d; border: 1px solid #2a3850;
+  color: #e1e8f6; font-size: 13px; font-weight: 650;
+  transition: background .17s, border-color .17s;
+}
+.outlineButton:hover { background: #24324a; border-color: #577395; }
+
+.primaryButton {
+  border: 0; border-radius: 5px; padding: 0 23px; min-height: 48px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  background: var(--track-accent, var(--accent)); color: #091523;
+  font-size: 14px; font-weight: 850; box-shadow: 0 6px 24px #74dcff39;
+  transition: filter .16s, transform .16s;
+}
+.primaryButton:hover { filter: brightness(1.14); }
+.primaryButton:active { transform: translateY(1px); }
+.primaryButton:disabled { opacity: .45; }
+
+.plainButton { border: 0; background: transparent; color: #b7c8e0; padding: 12px 5px 0; font-size: 13px; }
+.plainButton:hover { color: white; text-decoration: underline; }
+
+@media (max-width: 630px) {
+  .primaryButton { padding-inline: 13px; min-height: 42px; font-size: 13px; }
+}

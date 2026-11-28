@@ -1,0 +1,50 @@
+.touchControls { display: none; }
+[data-rotate] > .touchControls { visibility: hidden; }
+
+@media (any-pointer: coarse) {
+  :is([data-phase="racing"], [data-phase="countdown"]) > .touchControls {
+    display: flex; position: absolute; inset: auto 10px 10px; justify-content: space-between;
+    align-items: end; pointer-events: none;
+  }
+  .steeringStick, .touchPad {
+    pointer-events: auto; touch-action: none;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .steeringStick {
+    display: grid; place-items: center; position: relative;
+    width: clamp(120px, 33vw, 152px); height: 76px; border-radius: 40px;
+    background: #152540ed; border: 1px solid #86a4c9; cursor: grab;
+  }
+  .stickTrack {
+    position: absolute; inset-inline: 14px; height: 16px; border-radius: 8px;
+    background: #090f1d; border: 1px solid #54708f;
+  }
+  .stickThumb {
+    position: relative; width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid #89e4ff; background: radial-gradient(circle at 35% 28%, #44718a, #1d354c 76%);
+    box-shadow: 0 3px 8px #080e1bcc;
+    transform: translateX(var(--stick-offset, 0px));
+    transition: transform .12s ease-out;
+  }
+  .stickThumb::after {
+    content: ""; position: absolute; inset: 14px 13px; opacity: .8;
+    background: repeating-linear-gradient(90deg, #b7eaff 0 2px, transparent 2px 7px);
+  }
+  .steeringStick[data-held] { border-color: var(--accent); cursor: grabbing; }
+  .steeringStick[data-held] .stickThumb { background: radial-gradient(circle at 35% 28%, #6cabc2, #254963 76%); transition: none; }
+  .touchPad { display: flex; gap: 4px; }
+  .touchPad button {
+    width: clamp(56px, 15vw, 76px); height: 64px; padding: 0;
+    border: 1px solid #86a4c9; border-radius: 8px;
+    background: #152540ed; color: #f1f4fb; font-size: 13px; font-weight: 800;
+  }
+  .touchPad button[data-key="ArrowUp"] { background: #144155f5; color: #b2efff; border-color: var(--accent); }
+  .touchPad button[data-key="ArrowDown"] { color: #ffd0bd; border-color: #d79880; }
+  .touchPad button[data-held] { background: #e0f5ff; color: #0c2035; border-color: #fff; }
+}
+
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  .touchPad button { height: clamp(52px, 17dvh, 64px); }
+  .steeringStick { height: clamp(56px, 19dvh, 70px); }
+}

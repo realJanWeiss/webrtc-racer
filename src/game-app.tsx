@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isDrivingPhase, tracks, type RacePhase } from './game-config'
 import type { GameController } from './game-controller'
 import { initialGameView } from './game-view'
 import { LanDialog } from './lan-dialog'
 import { initialLanView } from './lan-view'
 import { RaceStage } from './race-stage'
-import { Icon } from './ui'
+import { HelpDialog } from './help-dialog'
+import { KeyboardBar } from './keyboard-controls'
+import { OutlineButton } from './ui/buttons'
+import { Icon } from './ui/icon'
+import styles from './game-app.module.css'
 
 export function GameApp() {
   const [view, setView] = useState(initialGameView)
@@ -89,70 +93,41 @@ export function GameApp() {
 
   return (
     <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <img className="brand" src={`${import.meta.env.BASE_URL}webrtc-racer.svg`} width={246} height={44} alt="WebRTC racer" />
-          <button type="button" className="outline-button" id="help" onClick={() => {
+      <header className={styles.topbar}>
+        <div className={styles.topbarInner}>
+          <img className={styles.brand} src={`${import.meta.env.BASE_URL}webrtc-racer.svg`} width={246} height={44} alt="WebRTC racer" />
+          <OutlineButton id="help" onClick={() => {
             if (game.current) game.current.showHelp()
             else help.current?.showModal()
           }}>
             <Icon name="keyboard" /><span>Steuerung</span>
-          </button>
+          </OutlineButton>
         </div>
       </header>
-      <main>
+      <main className={styles.main}>
         <RaceStage view={view} nodes={{ stage, canvas, map, stick, pedals, continue: continueButton }}
           getGame={getGame} returnToTracks={() => void returnToTracks()} />
-        <section className="selection" aria-labelledby="selection-title">
+        <section className={styles.selection} aria-labelledby="selection-title">
           <h2 id="selection-title"><Icon name="flag" /> Strecke wählen</h2>
-          <div className="track-grid">
+          <div className={styles.trackGrid}>
             {tracks.map((track, index) => (
-              <button key={track.id} className="track-card" type="button" data-track={index}
+              <button key={track.id} className={styles.trackCard} type="button" data-track={index}
                 ref={node => { trackCards.current[index] = node }}
                 aria-pressed={index === view.track} disabled={view.online || (phase !== 'ready' && phase !== 'finished')}
                 onClick={() => selectTrack(index)}>
-                <div className="track-thumb" style={view.thumbnails[index] ? { backgroundImage: `url("${view.thumbnails[index]}")` } : undefined} />
-                <div className="track-card-copy"><span>{track.location}</span><strong>{track.name}</strong><small>{track.subtitle}</small></div>
-                <span className="track-radio"><Icon name="check" /></span>
+                <div className={styles.trackThumb} style={view.thumbnails[index] ? { backgroundImage: `url("${view.thumbnails[index]}")` } : undefined} />
+                <div className={styles.trackCardCopy}><span>{track.location}</span><strong>{track.name}</strong><small>{track.subtitle}</small></div>
+                <span className={styles.trackRadio}><Icon name="check" /></span>
               </button>
             ))}
           </div>
         </section>
-        <footer className="keybar" aria-label="Tastaturbelegung">
-          <span><kbd>↑</kbd> Gas</span>
-          <span><kbd>↓</kbd> Bremse</span>
-          <span><kbd>←</kbd><kbd>→</kbd> Lenken</span>
-          <span><kbd>Esc</kbd> Pause</span>
-        </footer>
+        <KeyboardBar />
       </main>
-      <LanDialog dialogRef={lobby} view={lanView} getSession={getLan} />
-      <HelpDialog dialogRef={help} onClose={() => {
+      <LanDialog ref={lobby} view={lanView} getSession={getLan} />
+      <HelpDialog ref={help} onClose={() => {
         if (phase === 'paused') continueButton.current?.focus({ preventScroll: true })
       }} />
     </>
-  )
-}
-
-function HelpDialog({ dialogRef, onClose }: { dialogRef: RefObject<HTMLDialogElement | null>; onClose: () => void }) {
-  return (
-    <dialog id="controls-dialog" ref={dialogRef} aria-labelledby="controls-title" onClose={onClose}>
-      <div className="dialog-heading">
-        <h2 id="controls-title">Steuerung</h2>
-        <button type="button" className="outline-button" id="close-help" aria-label="Schließen"
-          onClick={() => dialogRef.current?.close()}><Icon name="close" /></button>
-      </div>
-      <p className="touch-help">
-        Setze den linken Daumen auf das Lenkfeld. Schiebe ihn vom Aufsetzpunkt aus nach links oder rechts.
-        Kleine Bewegungen lenken leicht ein. Lass los, um die Lenkung zu zentrieren.
-        Halte mit dem rechten Daumen Gas oder Bremse gedrückt. Tippe oben auf die Pausentaste, um das Rennen anzuhalten.
-      </p>
-      <dl>
-        <div><dt>Gas geben</dt><dd><kbd>↑</kbd></dd></div>
-        <div><dt>Bremsen</dt><dd><kbd>↓</kbd></dd></div>
-        <div><dt>Lenken</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
-        <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
-      </dl>
-      <p className="control-tip">Lenke in die Kurve ein und bremse vor engen Kurven.</p>
-    </dialog>
   )
 }
