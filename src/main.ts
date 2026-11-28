@@ -187,6 +187,7 @@ const pairing = new LanPairing(receiveLan, reason => {
   lanStatus.textContent = reason
 })
 let lobby: Lobby | undefined
+let mobileInvitation: string | undefined
 let guestFullscreenPending = false
 let onlineRace: number | undefined
 let mapShape: Path2D
@@ -264,7 +265,9 @@ function renderState(state: RaceState) {
     overlay.hidden = phase !== 'paused' && phase !== 'finished'
     if (phase === 'paused' || phase === 'finished') {
       const finished = phase === 'finished'
-      if (finished) exitRaceFullscreen()
+      // A mobile guest can receive a rematch without another local start gesture.
+      const keepGuestDisplay = online && touchDevice.matches && lobby?.slot !== lobby?.host
+      if (finished && !keepGuestDisplay) exitRaceFullscreen()
       element('overlay-label').textContent = finished ? 'Ziel erreicht' : 'Rennen pausiert'
       element('overlay-detail').textContent = finished ? `${tracks[selected].name} · ${formatTime(state.time)}` : ''
       continueButton.innerHTML = icons.play + (online ? 'Zur LAN-Lobby' : finished ? 'Nochmal fahren' : 'Weiterfahren')
@@ -337,6 +340,8 @@ function refreshLobby() {
 }
 
 function leaveLan() {
+  mobileInvitation = undefined
+  element('pair-host').hidden = false
   guestFullscreenPending = false
   pairing.close()
   lobby = undefined
@@ -384,20 +389,49 @@ function receiveLan(message: ServerMessage) {
   }
 }
 
-function start() {
-  if (!race) return
+async function start() {
+  if (!race || startButton.disabled) return
+  startButton.disabled = true
+  race.unlockAudio()
+  await enterRaceFullscreen()
+  startButton.disabled = false
   race.start(touchPortrait.matches)
-  enterRaceFullscreen()
   focusStage()
 }
 
-function enterRaceFullscreen() {
+const orientation = screen.orientation as (ScreenOrientation & {
+  lock?: (mode: 'landscape') => Promise<void>
+}) | undefined
+const canLockLandscape = touchDevice.matches && typeof orientation?.lock === 'function'
+let landscapeRequested = false
+
+async function enterRaceFullscreen(target = stage) {
   if (document.fullscreenEnabled && !document.fullscreenElement) {
-    void stage.requestFullscreen().catch(() => {})
+    try {
+      await target.requestFullscreen()
+      if (target === document.documentElement && lanDialog.open) {
+        lanDialog.close()
+        lanDialog.showModal()
+      }
+    } catch {
+      // Orientation locking can also work in an installed app without fullscreen.
+    }
+  }
+  if (canLockLandscape) {
+    landscapeRequested = true
+    void orientation?.lock?.('landscape').catch(() => {})
   }
 }
 
 function exitRaceFullscreen() {
+  if (landscapeRequested) {
+    try {
+      orientation?.unlock()
+    } catch {
+      // Some browsers expose the API but reject orientation changes.
+    }
+    landscapeRequested = false
+  }
   if (document.fullscreenElement === stage || document.fullscreenElement === document.documentElement) {
     return document.exitFullscreen().catch(() => {})
   }
@@ -441,25 +475,31 @@ lanButton.addEventListener('click', () => {
 if (location.hash.startsWith(invitePrefix) && openLan()) {
   const invitation = location.href
   history.replaceState(history.state, '', location.pathname + location.search)
-  void pairing.join(invitation)
-  window.addEventListener('pointerdown', () => race?.unlockAudio(), { once: true })
+  if (touchDevice.matches) {
+    mobileInvitation = invitation
+    element('pair-host').hidden = true
+    lanStatus.textContent = 'Tippe auf „Spiel beitreten“, um die Einladung anzunehmen.'
+  } else void pairing.join(invitation)
 }
 function enterGuestFullscreen() {
-  if (!touchDevice.matches || !document.fullscreenEnabled || document.fullscreenElement) return
-  // Pairing and the race stage are siblings, so keep both in the fullscreen tree.
-  void document.documentElement.requestFullscreen().then(() => {
-    if (lanDialog.open) {
-      lanDialog.close()
-      lanDialog.showModal()
-    }
-  }).catch(() => {})
+  // Keep the lobby dialog and its sibling race stage in the fullscreen tree.
+  if (touchDevice.matches) return enterRaceFullscreen(document.documentElement)
 }
 
-element('pair-join').addEventListener('click', enterGuestFullscreen)
+element('pair-join').addEventListener('click', async () => {
+  race?.unlockAudio()
+  await enterGuestFullscreen()
+  if (mobileInvitation) {
+    void pairing.join(mobileInvitation)
+    mobileInvitation = undefined
+  }
+})
 window.addEventListener('pagehide', leaveLan)
-lanStart.addEventListener('click', () => {
+lanStart.addEventListener('click', async () => {
   if (!lobby || lanStart.disabled) return
-  enterRaceFullscreen()
+  lanStart.disabled = true
+  await enterRaceFullscreen()
+  if (!lobby || !lanDialog.open) return
   sendLan({ type: 'start', track: Number(lanTrack.value) })
 })
 lanLeave.addEventListener('click', leaveLan)
@@ -520,24 +560,16 @@ window.addEventListener('keydown', event => {
 })
 window.addEventListener('keyup', event => race?.input.delete(event.key))
 window.addEventListener('blur', blurRace)
-// Some mobile browsers expose orientation locking only while in native fullscreen.
-const orientation = screen.orientation as (ScreenOrientation & {
-  lock?: (mode: 'landscape') => Promise<void>
-}) | undefined
-const canLockLandscape = touchDevice.matches && typeof orientation?.lock === 'function'
 rotateFullscreen.hidden = !canLockLandscape || !document.fullscreenEnabled
-rotateFullscreen.addEventListener('click', enterRaceFullscreen)
+rotateFullscreen.addEventListener('click', () => void enterRaceFullscreen())
 document.addEventListener('fullscreenchange', () => {
   const fullscreen = document.fullscreenElement
   rotateFullscreen.hidden = !!fullscreen || !canLockLandscape || !document.fullscreenEnabled
   if (!fullscreen) blurRace()
-  else if (canLockLandscape && (fullscreen === stage || fullscreen === document.documentElement)) {
-    void orientation?.lock?.('landscape').catch(() => {})
-  }
 })
 
-// A QR invite can connect and start racing before the guest has touched the page.
-stage.querySelector('.touch-controls')!.addEventListener('pointerup', () => {
+// Retry on the next local gesture if the guest has left fullscreen since joining.
+stage.addEventListener('pointerup', () => {
   if (!guestFullscreenPending) return
   guestFullscreenPending = false
   enterRaceFullscreen()

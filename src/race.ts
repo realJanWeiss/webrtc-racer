@@ -79,7 +79,6 @@ export class Race {
   }
 
   start(portrait: boolean) {
-    this.audio.unlock()
     this.online = undefined
     this.resetGrid()
     this.portrait = portrait

@@ -19,7 +19,7 @@ Open Vite’s **HTTPS Network URL** on the host Mac, then create the race. The i
 ### Pair and race
 
 1. Open the hosted game and choose **LAN-Multiplayer → Spiel erstellen**.
-2. A guest on the same LAN scans the invite QR with their phone camera and opens the link. If the game is already open, the guest can choose **Spiel beitreten → Einladung scannen**.
+2. A guest on the same LAN scans the invite QR with their phone camera and opens the link, then taps **Spiel beitreten**. If the game is already open, the guest can choose **Spiel beitreten → Einladung scannen**.
 3. The guest's game displays a reply QR. On the host, select **Antwort scannen** and scan it. For pairing by copy and paste, open **Ohne Kamera verbinden** on both devices to share the invite link and return the reply.
 4. Choose **Fahrer einladen** for each additional guest. Two to four players can race. The host chooses the track and starts the race.
 
