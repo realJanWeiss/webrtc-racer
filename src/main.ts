@@ -24,10 +24,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand" aria-label="Apex Moto">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>APEX<span class="brand-accent">MOTO</span><small>ARCADE RACING</small></span>
-      </div>
+      <img class="brand" src="${import.meta.env.BASE_URL}apex-moto.svg" width="246" height="44" alt="APEX MOTO · Arcade Racing" />
       <button type="button" class="outline-button" id="help">${icons.keyboard}<span>Steuerung</span></button>
     </div>
   </header>

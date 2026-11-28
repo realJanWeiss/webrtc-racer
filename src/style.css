@@ -25,13 +25,7 @@ h1, h2, p { margin: 0; }
 }
 .topbar-inner, main { width: min(1320px, calc(100% - 88px)); margin-inline: auto; }
 .topbar-inner { height: 67px; display: flex; align-items: center; justify-content: space-between; }
-.brand { display: flex; align-items: center; gap: 13px; font: italic 950 25px/.92 var(--display); letter-spacing: -.075em; }
-.brand-accent { color: var(--accent); margin-left: 4px; }
-.brand small { display: block; margin-top: 6px; font: 700 9px/1 system-ui, sans-serif; letter-spacing: .27em; color: #a5b3cb; }
-.brand-mark { display: flex; align-items: center; gap: 4px; padding-inline: 5px; transform: skew(-23deg); }
-.brand-mark i { width: 7px; height: 24px; background: var(--accent); }
-.brand-mark i:first-child { height: 12px; opacity: .48; }
-.brand-mark i:nth-child(2) { height: 18px; opacity: .75; }
+.brand { display: block; width: clamp(162px, 37vw, 222px); height: auto; }
 .outline-button {
   display: inline-flex; gap: 9px; align-items: center; justify-content: center;
   min-height: 37px; padding: 0 13px; border-radius: 5px;
