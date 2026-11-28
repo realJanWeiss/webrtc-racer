@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { isDrivingPhase, tracks, type RacePhase, type TrackId } from './game-config'
+import { createRef, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { tracks, type TrackId } from './game-config'
 import type { GameController } from './game-controller'
-import { initialGameView } from './game-view'
+import { initialGameView, initialRaceHud, type GameView } from './game-view'
 import { LanDialog } from './lan-dialog'
 import { initialLanView } from './lan-view'
 import { RaceStage } from './race-stage'
@@ -9,11 +9,13 @@ import { HelpDialog } from './help-dialog'
 import { KeyboardBar } from './keyboard-controls'
 import { OutlineButton } from './ui/buttons'
 import { Icon } from './ui/icon'
+import { createViewStore, type ViewStore } from './view-store'
 import styles from './game-app.module.css'
 
 export function GameApp() {
-  const [view, setView] = useState(initialGameView)
-  const [lanView, setLanView] = useState(initialLanView)
+  const [gameView] = useState(() => createViewStore(initialGameView))
+  const [hud] = useState(() => createViewStore(initialRaceHud))
+  const [lanView] = useState(() => createViewStore(initialLanView))
   const stage = useRef<HTMLElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const map = useRef<HTMLCanvasElement>(null)
@@ -22,11 +24,11 @@ export function GameApp() {
   const help = useRef<HTMLDialogElement>(null)
   const lobby = useRef<HTMLDialogElement>(null)
   const continueButton = useRef<HTMLButtonElement>(null)
-  const trackCards = useRef<Partial<Record<TrackId, HTMLButtonElement | null>>>({})
+  const [trackCards] = useState(() => new Map(tracks.map(({ id }) => [id, createRef<HTMLButtonElement>()])))
   const game = useRef<GameController>(null)
   const selectedBeforeLoad = useRef(initialGameView.track)
-  const getGame = useCallback(() => game.current ?? undefined, [])
-  const getLan = useCallback(() => game.current?.lan, [])
+  const getGame = () => game.current ?? undefined
+  const getLan = () => game.current?.lan
 
   useEffect(() => {
     let cancelled = false
@@ -43,7 +45,7 @@ export function GameApp() {
           pedals: pedals.current!,
           help: help.current!,
           lobby: lobby.current!,
-        }, setView, setLanView)
+        }, gameView.publish, hud.publish, lanView.publish)
         game.current = controller
         controller.mount(selectedBeforeLoad.current)
       } catch (error) {
@@ -51,7 +53,8 @@ export function GameApp() {
         console.error(error)
         game.current?.dispose()
         game.current = null
-        setView({ ...initialGameView, track: selectedBeforeLoad.current, status: 'load-failed' })
+        hud.publish(initialRaceHud)
+        gameView.publish({ ...initialGameView, track: selectedBeforeLoad.current, status: 'load-failed' })
       }
     }
 
@@ -61,21 +64,7 @@ export function GameApp() {
       game.current?.dispose()
       game.current = null
     }
-  }, [])
-
-  const phase = view.race?.phase ?? 'ready'
-  const waiting = view.race?.waitingForLandscape ?? false
-  const previous = useRef<{ phase: RacePhase; waiting: boolean }>({ phase: 'ready', waiting: false })
-  useLayoutEffect(() => {
-    const before = previous.current
-    previous.current = { phase, waiting }
-    if (before.waiting && !waiting && isDrivingPhase(phase)) game.current?.focusRace()
-    if (before.phase === phase) return
-    if (phase === 'racing' && before.phase === 'countdown') stage.current?.focus({ preventScroll: true })
-    if ((phase === 'paused' || phase === 'finished') && !help.current?.open && document.hasFocus()) {
-      continueButton.current?.focus({ preventScroll: true })
-    }
-  }, [phase, waiting])
+  }, [gameView, hud, lanView])
 
   function selectTrack(track: TrackId) {
     if (game.current) {
@@ -83,12 +72,13 @@ export function GameApp() {
       return
     }
     selectedBeforeLoad.current = track
-    setView(current => ({ ...current, track }))
+    const current = gameView.getSnapshot()
+    if (current.track !== track) gameView.publish({ ...current, track })
   }
 
   async function returnToTracks() {
     const track = await game.current?.backToTracks()
-    if (track !== undefined) trackCards.current[track]?.focus({ preventScroll: true })
+    if (track !== undefined) trackCards.get(track)?.current?.focus({ preventScroll: true })
   }
 
   return (
@@ -105,29 +95,48 @@ export function GameApp() {
         </div>
       </header>
       <main className={styles.main}>
-        <RaceStage view={view} nodes={{ stage, canvas, map, stick, pedals, continue: continueButton }}
+        <RaceStage gameView={gameView} hud={hud} nodes={{ stage, canvas, map, stick, pedals, help, continue: continueButton }}
           getGame={getGame} returnToTracks={() => void returnToTracks()} />
-        <section className={styles.selection} aria-labelledby="selection-title">
-          <h2 id="selection-title"><Icon name="flag" /> Strecke wählen</h2>
-          <div className={styles.trackGrid}>
-            {tracks.map(track => (
-              <button key={track.id} className={styles.trackCard} type="button" data-track={track.id}
-                ref={node => { trackCards.current[track.id] = node }}
-                aria-pressed={track.id === view.track} disabled={view.online || (phase !== 'ready' && phase !== 'finished')}
-                onClick={() => selectTrack(track.id)}>
-                <div className={styles.trackThumb} style={view.thumbnails[track.id] ? { backgroundImage: `url("${view.thumbnails[track.id]}")` } : undefined} />
-                <div className={styles.trackCardCopy}><span>{track.location}</span><strong>{track.name}</strong><small>{track.subtitle}</small></div>
-                <span className={styles.trackRadio}><Icon name="check" /></span>
-              </button>
-            ))}
-          </div>
-        </section>
+        <TrackSelection gameView={gameView} cards={trackCards} selectTrack={selectTrack} />
         <KeyboardBar />
       </main>
-      <LanDialog ref={lobby} view={lanView} getSession={getLan} />
+      <LanDialog ref={lobby} store={lanView} getSession={getLan} />
       <HelpDialog ref={help} onClose={() => {
-        if (phase === 'paused') continueButton.current?.focus({ preventScroll: true })
+        if (gameView.getSnapshot().race.phase === 'paused') continueButton.current?.focus({ preventScroll: true })
       }} />
     </>
+  )
+}
+
+function TrackSelection({ gameView, cards, selectTrack }: {
+  gameView: ViewStore<GameView>
+  cards: ReadonlyMap<TrackId, RefObject<HTMLButtonElement | null>>
+  selectTrack: (track: TrackId) => void
+}) {
+  const selected = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().track)
+  const thumbnails = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().thumbnails)
+  const disabled = useSyncExternalStore(gameView.subscribe, () => {
+    const { online, race: { phase } } = gameView.getSnapshot()
+    return online || (phase !== 'ready' && phase !== 'finished')
+  })
+
+  return (
+    <section className={styles.selection} aria-labelledby="selection-title">
+      <h2 id="selection-title"><Icon name="flag" /> Strecke wählen</h2>
+      <div className={styles.trackGrid}>
+        {tracks.map(track => {
+          const thumbnail = thumbnails[track.id]
+          return (
+            <button key={track.id} className={styles.trackCard} type="button" data-track={track.id}
+              ref={cards.get(track.id)} aria-pressed={track.id === selected} disabled={disabled}
+              onClick={() => selectTrack(track.id)}>
+              <div className={styles.trackThumb} style={thumbnail ? { backgroundImage: `url("${thumbnail}")` } : undefined} />
+              <div className={styles.trackCardCopy}><span>{track.location}</span><strong>{track.name}</strong><small>{track.subtitle}</small></div>
+              <span className={styles.trackRadio}><Icon name="check" /></span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
   )
 }

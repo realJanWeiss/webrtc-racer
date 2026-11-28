@@ -1,5 +1,5 @@
 import { isDrivingPhase, type TrackId } from './game-config'
-import { initialGameView, type GameView } from './game-view'
+import { initialGameView, initialRaceHud, type GameView, type RaceHud } from './game-view'
 import { LanSession } from './lan-session'
 import type { LanView } from './lan-view'
 import { Minimap } from './minimap'
@@ -25,16 +25,19 @@ export class GameController {
 
   private readonly elements: GameElements
   private readonly onView: (view: GameView) => void
+  private readonly onHud: (hud: RaceHud) => void
   private readonly display: RaceDisplay
   private readonly minimap: Minimap
   private readonly lifecycle = new AbortController()
   private readonly resetTouch: () => void
   private view = initialGameView
+  private hud = initialRaceHud
   private race?: Race
 
-  constructor(elements: GameElements, onView: (view: GameView) => void, onLanView: (view: LanView) => void) {
+  constructor(elements: GameElements, onView: (view: GameView) => void, onHud: (hud: RaceHud) => void, onLanView: (view: LanView) => void) {
     this.elements = elements
     this.onView = onView
+    this.onHud = onHud
     this.display = new RaceDisplay(elements.stage)
     this.minimap = new Minimap(elements.map)
     const { signal } = this.lifecycle
@@ -62,14 +65,14 @@ export class GameController {
     this.resetTouch = bindTouchControls(
       elements.stick,
       elements.pedals,
-      () => !elements.help.open && !elements.lobby.open && !this.view.race?.waitingForLandscape && isDrivingPhase(this.phase),
+      () => !elements.help.open && !elements.lobby.open && !this.view.race.waitingForLandscape && isDrivingPhase(this.phase),
       controls => this.race?.setTouchControls(controls),
       signal,
     )
   }
 
   private get phase() {
-    return this.view.race?.phase ?? 'ready'
+    return this.view.race.phase
   }
 
   mount(initialTrack: TrackId) {
@@ -158,18 +161,29 @@ export class GameController {
     this.race?.blur()
   }
 
-  private publishRace(state: RaceState) {
-    const { riders, route, slot, ...hud } = state
-    const { phase, waitingForLandscape } = hud
+  private publishRace({ riders, route, slot, phase, waitingForLandscape, count, speed, lap, position, time }: RaceState) {
+    const previous = this.view.race
     const active = isDrivingPhase(phase)
-    if (waitingForLandscape && !this.view.race?.waitingForLandscape) this.resetTouch()
-    if (phase !== this.phase) {
+    if (waitingForLandscape && !previous.waitingForLandscape) this.resetTouch()
+    if (phase !== previous.phase) {
       if (!active) this.resetTouch()
       // A mobile guest can receive a rematch without another local start gesture.
       if (phase === 'finished' && !this.lan.keepsFullscreen) void this.display.fullscreen.exit()
     }
     this.minimap.draw({ riders, route, slot })
-    this.update({ race: { ...hud, riderCount: riders.filter(rider => rider.active).length }, online: this.lan.inRace })
+    const riderCount = riders.filter(rider => rider.active).length
+    const hud = this.hud
+    if (speed !== hud.speed || lap !== hud.lap || position !== hud.position || time !== hud.time ||
+      count !== hud.count || riderCount !== hud.riderCount) {
+      this.hud = { speed, lap, position, time, count, riderCount }
+      this.onHud(this.hud)
+    }
+    const online = this.lan.inRace
+    if (phase !== previous.phase || waitingForLandscape !== previous.waitingForLandscape) {
+      this.update({ race: { phase, waitingForLandscape }, online })
+    } else if (online !== this.view.online) {
+      this.update({ online })
+    }
   }
 
   private bindEvents() {
@@ -186,7 +200,7 @@ export class GameController {
     window.addEventListener('pagehide', () => void this.lan.leave(), options)
     window.addEventListener('blur', () => this.blur(), options)
     window.addEventListener('keydown', event => {
-      if (help.open || lobby.open || this.view.race?.waitingForLandscape) return
+      if (help.open || lobby.open || this.view.race.waitingForLandscape) return
       if (!this.lan.inRace && event.key === 'Escape' && !event.repeat && (isDrivingPhase(this.phase) || this.phase === 'paused')) {
         event.preventDefault()
         this.race?.togglePause()
@@ -201,6 +215,7 @@ export class GameController {
 
   private update(patch: Partial<GameView>) {
     if (this.lifecycle.signal.aborted) return
+    if ((Object.keys(patch) as (keyof GameView)[]).every(key => Object.is(this.view[key], patch[key]))) return
     this.view = { ...this.view, ...patch }
     this.onView(this.view)
   }

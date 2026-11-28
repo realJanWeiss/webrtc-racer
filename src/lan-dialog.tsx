@@ -1,7 +1,8 @@
-import { lazy, memo, Suspense, type Ref } from 'react'
+import { lazy, Suspense, useSyncExternalStore, type Ref } from 'react'
 import type { LanSession } from './lan-session'
 import type { LanView } from './lan-view'
 import { Dialog, DialogHeading } from './ui/dialog'
+import type { ViewStore } from './view-store'
 import styles from './lan-dialog.module.css'
 
 const LanDialogContent = lazy(() => import('./lan-dialog-content').catch(error => {
@@ -22,33 +23,52 @@ function LanNotice({ children, role = 'status' }: { children: string; role?: 'st
   )
 }
 
-export const LanDialog = memo(function LanDialog({ ref, view, getSession }: {
-  ref: Ref<HTMLDialogElement>
-  view: LanView
+type LanSectionProps = {
+  store: ViewStore<LanView>
   getSession: () => LanSession | undefined
-}) {
-  const { pairing } = view
-  const canCancel = pairing.phase === 'invite-error' || pairing.phase === 'connecting' ||
-    ('role' in pairing && pairing.role === 'host')
+}
 
+export function LanDialog({ ref, store, getSession }: LanSectionProps & {
+  ref: Ref<HTMLDialogElement>
+}) {
   return (
     <Dialog id="lan-dialog" className={styles.lanDialog} ref={ref} aria-labelledby="lan-title" onCancel={event => {
       event.preventDefault()
       void getSession()?.leave()
     }}>
-      <div className={styles.lanNav}>
-        <button type="button" id="pair-cancel" hidden={!canCancel} onClick={() => getSession()?.pairing.cancelInvite()}>
-          <span aria-hidden="true">←</span> Zur Lobby
-        </button>
-        <button type="button" id="lan-leave" className={styles.lanLeave} onClick={() => void getSession()?.leave()}>Schließen <span aria-hidden="true">×</span></button>
-      </div>
-      <div className={styles.lanDialogBody}>
-        {view.open && (
-          <Suspense fallback={<LanNotice>Lobby wird geladen …</LanNotice>}>
-            <LanDialogContent view={view} getSession={getSession} />
-          </Suspense>
-        )}
-      </div>
+      <LanNavigation store={store} getSession={getSession} />
+      <LanDialogBody store={store} getSession={getSession} />
     </Dialog>
   )
-})
+}
+
+function LanNavigation({ store, getSession }: LanSectionProps) {
+  const canCancel = useSyncExternalStore(store.subscribe, () => {
+    const { open, pairing } = store.getSnapshot()
+    return open && (pairing.phase === 'invite-error' || pairing.phase === 'connecting' ||
+      ('role' in pairing && pairing.role === 'host'))
+  })
+
+  return (
+    <div className={styles.lanNav}>
+      <button type="button" id="pair-cancel" hidden={!canCancel} onClick={() => getSession()?.pairing.cancelInvite()}>
+        <span aria-hidden="true">←</span> Zur Lobby
+      </button>
+      <button type="button" id="lan-leave" className={styles.lanLeave} onClick={() => void getSession()?.leave()}>Schließen <span aria-hidden="true">×</span></button>
+    </div>
+  )
+}
+
+function LanDialogBody({ store, getSession }: LanSectionProps) {
+  const open = useSyncExternalStore(store.subscribe, () => store.getSnapshot().open)
+
+  return (
+    <div className={styles.lanDialogBody}>
+      {open && (
+        <Suspense fallback={<LanNotice>Lobby wird geladen …</LanNotice>}>
+          <LanDialogContent store={store} getSession={getSession} />
+        </Suspense>
+      )}
+    </div>
+  )
+}

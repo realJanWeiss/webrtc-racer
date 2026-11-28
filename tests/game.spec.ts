@@ -27,6 +27,7 @@ test('the production page loads at a subpath and defers the engine and lobby', a
     await page.goto('./')
     await expect(start).toBeDisabled()
     await expect(start).toHaveText(/wird geladen/)
+    await expect(page.locator('#time')).toHaveText('00:00.000')
     await page.getByRole('button', { name: /Alpine Ring/ }).click()
     await expect(stage(page)).toHaveAttribute('data-track', 'circuit')
   } finally {
@@ -39,13 +40,27 @@ test('the production page loads at a subpath and defers the engine and lobby', a
   await accelerate(page)
   await page.keyboard.press('Escape')
   await expect(stage(page)).toHaveAttribute('data-phase', 'paused')
+  const time = page.locator('#time')
+  await expect(time).not.toHaveText('00:00.000')
+  const pausedTime = await time.innerText()
   const resume = page.getByRole('button', { name: 'Weiterfahren' })
   await expect(resume).toBeFocused()
+  const pausedSamples = await time.evaluate(async clock => {
+    const samples = []
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      samples.push(clock.textContent)
+    }
+    return samples
+  })
+  expect(pausedSamples).toEqual(Array(5).fill(pausedTime))
   await resume.click()
   await expect(stage(page)).toHaveAttribute('data-phase', 'racing')
+  await expect(time).not.toHaveText(pausedTime)
   await page.getByRole('button', { name: 'Rennen pausieren' }).click()
   await page.getByRole('button', { name: 'Zur Streckenauswahl' }).click()
   await expect(stage(page)).toHaveAttribute('data-phase', 'ready')
+  await expect(time).toHaveText('00:00.000')
   await expect(page.getByRole('button', { name: /Alpine Ring/ })).toBeFocused()
   expect(lobbyRequested).toBe(false)
 

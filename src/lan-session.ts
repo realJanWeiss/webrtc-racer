@@ -163,6 +163,7 @@ export class LanSession {
 
   private update(patch: Partial<LanView>) {
     if (this.disposed) return
+    if ((Object.keys(patch) as (keyof LanView)[]).every(key => Object.is(this.view[key], patch[key]))) return
     this.view = { ...this.view, ...patch }
     this.onView(this.view)
   }

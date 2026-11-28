@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react'
 import { isDrivingPhase, isTrackId, riderSlots, tracks } from './game-config'
 import { minimumPlayers, type Lobby } from './lan-protocol'
 import type { LanSession } from './lan-session'
@@ -7,6 +7,7 @@ import { scanQrCode } from './qr-camera'
 import { OutlineButton, PlainButton, PlayButton, PrimaryButton } from './ui/buttons'
 import { DialogHeading } from './ui/dialog'
 import { RaceActions } from './ui/race-actions'
+import type { ViewStore } from './view-store'
 import styles from './lan-dialog.module.css'
 
 type CodeScreen =
@@ -39,7 +40,8 @@ function PairingChoice({ label, children, ...props }: Pick<ComponentProps<'butto
   return <button {...props} type="button" className={styles.roleChoice}><strong>{label}</strong><span>{children}</span></button>
 }
 
-export default function LanDialogContent({ view, getSession }: { view: LanView; getSession: SessionLookup }) {
+export default function LanDialogContent({ store, getSession }: { store: ViewStore<LanView>; getSession: SessionLookup }) {
+  const view = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { pairing, lobby, invitation } = view
   const { phase } = pairing
   if (phase !== 'menu' && phase !== 'lobby') {
@@ -96,7 +98,7 @@ export default function LanDialogContent({ view, getSession }: { view: LanView; 
   )
 }
 
-function PairingScreen({ state, supported, getSession }: {
+const PairingScreen = memo(function PairingScreen({ state, supported, getSession }: {
   state: PairingScreenState
   supported: boolean
   getSession: SessionLookup
@@ -173,7 +175,7 @@ function PairingScreen({ state, supported, getSession }: {
     const pairing = getSession()?.pairing
     if (!pairing) return
     stopScanning()
-    setScreen(before => before.kind === 'scanning' ? { kind: 'scanning', preview: false } : before)
+    setScreen(before => before.kind === 'scanning' && before.preview ? { kind: 'scanning', preview: false } : before)
     const current = new AbortController()
     request.current = current
     setBusy(true)
@@ -267,7 +269,7 @@ function PairingScreen({ state, supported, getSession }: {
       </div>
     </>
   )
-}
+})
 
 function describePairing(state: PairingScreenState, screen: CodeScreen): { title: string; step?: string; hint?: string } {
   if (state.phase === 'invite-error') return { title: 'Einladung beendet' }
