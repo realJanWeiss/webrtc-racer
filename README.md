@@ -1,4 +1,4 @@
-# APEX MOTO
+# WebRTC racer
 
 ## Development
 

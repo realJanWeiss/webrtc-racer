@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <title>APEX MOTO</title>
+  <title>WebRTC racer</title>
   <rect width="32" height="32" rx="7" fill="#0d121f"/>
   <path fill="#6fddff" d="M2 21C3 12 9 4 17 4c6 0 10 3 13 8l-13 2 4 5 7-2 2 5c-2 3-6 6-11 7L6 25l5-2z"/>
   <path fill="#f1f4fb" d="M4 16c3-6 7-9 13-11l-6 6 5-1-6 6z"/>

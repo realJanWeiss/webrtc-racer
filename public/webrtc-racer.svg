@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="246" height="44" viewBox="0 0 246 44">
+  <title>WebRTC racer</title>
+  <!-- The open visor and swept chin bar form the helmet's profile. -->
+  <g transform="translate(0 1)">
+    <path fill="#6fddff" d="M1 29C2 14 12 2 27 2c10 0 17 5 21 13l-22 3 6 7 14-4 2 9c-3 5-9 9-17 11L8 35l9-3z"/>
+    <path fill="#f1f4fb" d="M4 20C8 11 15 5 23 4l-9 9 9-2-11 9z"/>
+    <path fill="#ff967c" d="m30 19 17-3-3 4-11 3z"/>
+    <path fill="#0d121f" d="m25 30 12-3-4 4-5 1z"/>
+  </g>
+  <text x="56" y="27" fill="#f1f4fb" font-family="Arial, sans-serif" font-size="25" font-weight="900" font-style="italic">WebRTC <tspan fill="#6fddff">racer</tspan></text>
+  <text x="56" y="41" fill="#abbad0" font-family="Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="2.6">ARCADE RACING</text>
+</svg>

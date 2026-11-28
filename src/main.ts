@@ -26,7 +26,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
   <header class="topbar">
     <div class="topbar-inner">
-      <img class="brand" src="${import.meta.env.BASE_URL}apex-moto.svg" width="246" height="44" alt="APEX MOTO · Arcade Racing" />
+      <img class="brand" src="${import.meta.env.BASE_URL}webrtc-racer.svg" width="246" height="44" alt="WebRTC racer" />
       <button type="button" class="outline-button" id="help">${icons.keyboard}<span>Steuerung</span></button>
     </div>
   </header>
