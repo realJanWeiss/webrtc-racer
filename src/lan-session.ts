@@ -2,9 +2,10 @@ import { isDrivingPhase, type TrackId } from './game-config'
 import { LanPairing } from './lan-pairing'
 import { invitePrefix } from './lan-peer'
 import type { ServerMessage, Snapshot } from './lan-protocol'
-import { canInviteLanRider, canStartLanRace, initialLanView, type LanView } from './lan-view'
+import { canInviteLanRider, canStartLanRace, type LanView } from './lan-view'
 import type { Controls } from './physics'
 import type { RaceDisplay } from './race-display'
+import type { ViewStore } from './view-store'
 
 type RaceEvents = {
   prepareLobby: () => TrackId | undefined
@@ -19,19 +20,18 @@ export class LanSession {
   private readonly dialog: HTMLDialogElement
   private readonly display: RaceDisplay
   private readonly events: RaceEvents
-  private readonly onView: (view: LanView) => void
+  private readonly lanView: ViewStore<LanView>
   private readonly timer: number
   readonly pairing: LanPairing
-  private view = initialLanView
   private raceId?: number
   private startRequest?: symbol
   private disposed = false
 
-  constructor(dialog: HTMLDialogElement, display: RaceDisplay, events: RaceEvents, onView: (view: LanView) => void) {
+  constructor(dialog: HTMLDialogElement, display: RaceDisplay, events: RaceEvents, lanView: ViewStore<LanView>) {
     this.dialog = dialog
     this.display = display
     this.events = events
-    this.onView = onView
+    this.lanView = lanView
     this.pairing = new LanPairing({
       receive: message => this.receive(message),
       change: pairing => this.update({ pairing, pairingRevision: this.view.pairingRevision + 1 }),
@@ -45,6 +45,10 @@ export class LanSession {
       const controls = this.events.readControls()
       if (controls) this.pairing.send({ type: 'input', controls })
     }, 33)
+  }
+
+  private get view() {
+    return this.lanView.getSnapshot()
   }
 
   get inRace() {
@@ -163,8 +167,6 @@ export class LanSession {
 
   private update(patch: Partial<LanView>) {
     if (this.disposed) return
-    if ((Object.keys(patch) as (keyof LanView)[]).every(key => Object.is(this.view[key], patch[key]))) return
-    this.view = { ...this.view, ...patch }
-    this.onView(this.view)
+    this.lanView.patch(patch)
   }
 }

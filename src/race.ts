@@ -2,22 +2,21 @@ import * as T from 'three'
 import { createBike } from './bike'
 import { RaceAudio } from './race-audio'
 import {
-  defaultTrackId, isDrivingPhase, laps, maxSpeed, primaryRiderSlot, riderSlots, tracks,
+  countdownSeconds, isDrivingPhase, laps, maxSpeed, primaryRiderSlot, riderSlots, tracks,
   type RacePhase, type TrackId,
 } from './game-config'
 import { curbGripLoss, physicsStep, type Controls } from './physics'
 import { createWorld } from './tracks'
-import { getRouteDistance } from './route'
-import type { Route } from './route'
+import { getRouteDistance, type Route } from './route'
 import { gridPoses, idleControls, racePosition, Simulation, type RiderPose } from './simulation'
-import { snapshotInterval } from './lan-protocol'
-import type { Snapshot } from './lan-protocol'
+import { snapshotInterval, type Snapshot } from './lan-protocol'
 
 type Rider = RiderPose & {
   bike: ReturnType<typeof createBike>
   previousPose: RiderPose
 }
 type World = ReturnType<typeof createWorld> & { riders: Rider[] }
+const interpolatedFields = ['distance', 'lateral', 'speed', 'lean', 'pitch', 'heading', 'wheelAngle'] as const
 
 export type RaceState = {
   phase: RacePhase
@@ -59,21 +58,21 @@ export class Race {
   private readonly cameraLookOffset = new T.Vector3()
   private readonly onState: (state: RaceState) => void
 
-  constructor(canvas: HTMLCanvasElement, onState: (state: RaceState) => void) {
+  constructor(canvas: HTMLCanvasElement, track: TrackId, onState: (state: RaceState) => void) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
     this.onState = onState
-    for (const track of tracks) {
-      const world = createWorld(track)
+    for (const config of tracks) {
+      const world = createWorld(config)
       const riders = gridPoses().map((pose, slot) => {
         const bike = createBike(Number(riderSlots[slot].color.replace('#', '0x')), slot === primaryRiderSlot)
         world.scene.add(bike.node)
         return { ...pose, bike, previousPose: { ...pose } }
       })
-      this.worlds.set(track.id, { ...world, riders })
+      this.worlds.set(config.id, { ...world, riders })
     }
-    this.world = this.worlds.get(defaultTrackId)!
-    this.select(defaultTrackId)
+    this.world = this.worlds.get(track)!
+    this.resetGrid()
+    this.publish()
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(canvas)
   }
@@ -83,7 +82,7 @@ export class Race {
     this.resetGrid()
     this.portrait = portrait
     this.phase = 'countdown'
-    this.countdown = 3
+    this.countdown = countdownSeconds
     this.publish()
   }
 
@@ -143,7 +142,7 @@ export class Race {
       const pose = snapshot.riders[index]
       if (!isNewRace) {
         const previous = rider.previousPose
-        for (const key of ['distance', 'lateral', 'speed', 'lean', 'pitch', 'heading', 'travelHeading', 'wheelAngle'] as const) {
+        for (const key of interpolatedFields) {
           previous[key] = T.MathUtils.lerp(previous[key], rider[key], previousBlend)
         }
       } else Object.assign(rider.previousPose, pose)

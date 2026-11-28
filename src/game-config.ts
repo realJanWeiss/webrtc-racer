@@ -6,6 +6,7 @@ export function isDrivingPhase(phase: RacePhase) {
 
 export const laps = 3
 export const maxSpeed = 76
+export const countdownSeconds = 3
 
 export const primaryRiderSlot = 0
 export const riderSlots = [

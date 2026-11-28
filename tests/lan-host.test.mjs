@@ -5,7 +5,7 @@ import { decodeLanMessage, encodeLanMessage } from '../src/lan-protocol.ts'
 import { Simulation } from '../src/simulation.ts'
 import { riderSlots } from '../src/game-config.ts'
 
-test('only the host can start a LAN race and a rematch resets the grid', t => {
+function createHost(t) {
   let now = 0
   t.mock.timers.enable({ apis: ['setInterval'] })
   t.mock.method(performance, 'now', () => now)
@@ -15,7 +15,17 @@ test('only the host can start a LAN race and a rematch resets the grid', t => {
     host.close()
     delete globalThis.window
   })
+  return {
+    host,
+    advance(ms) {
+      now += ms
+      t.mock.timers.tick(ms)
+    },
+  }
+}
 
+test('only the host can start a LAN race and a rematch resets the grid', t => {
+  const { host, advance } = createHost(t)
   let snapshot
   const hostSlot = host.add(message => {
     if (message.type === 'snapshot') snapshot = structuredClone(message)
@@ -38,8 +48,7 @@ test('only the host can start a LAN race and a rematch resets the grid', t => {
     this.riders[guestSlot].finish = this.time
   })
   for (let step = 0; step < 32 && snapshot.phase !== 'finished'; step++) {
-    now += 100
-    t.mock.timers.tick(100)
+    advance(100)
   }
   assert.equal(snapshot.phase, 'finished')
   assert.ok(snapshot.riders[hostSlot].finish > 0)
@@ -70,15 +79,29 @@ test('LAN track messages preserve the existing numeric wire values', () => {
   }
 })
 
-test('LAN capacity and the starting grid use the configured rider slots', t => {
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  globalThis.window = { setInterval }
-  const host = new LanHost()
-  t.after(() => {
-    host.close()
-    delete globalThis.window
+test('a disconnect that ends the LAN race publishes one finished lobby', t => {
+  const { host, advance } = createHost(t)
+  const finishedMessages = []
+  const hostSlot = host.add(message => {
+    if (message.phase === 'finished') finishedMessages.push(message.type)
   })
+  const guestSlot = host.add(() => {})
+  host.receive(hostSlot, { type: 'start', track: 'city' })
+  t.mock.method(Simulation.prototype, 'step', function (dt) {
+    this.time += dt
+    this.riders[hostSlot].finish = this.time
+  })
+  for (let step = 0; step < 32; step++) {
+    advance(100)
+  }
 
+  assert.deepEqual(finishedMessages, [])
+  host.remove(guestSlot)
+  assert.deepEqual(finishedMessages, ['snapshot', 'lobby'])
+})
+
+test('LAN capacity and the starting grid use the configured rider slots', t => {
+  const { host } = createHost(t)
   let snapshot
   const send = message => {
     if (message.type === 'snapshot') snapshot = message

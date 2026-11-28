@@ -1,5 +1,5 @@
 import { isDrivingPhase, type TrackId } from './game-config'
-import { initialGameView, initialRaceHud, type GameView, type RaceHud } from './game-view'
+import { initialRaceHud, type GameView, type RaceHud } from './game-view'
 import { LanSession } from './lan-session'
 import type { LanView } from './lan-view'
 import { Minimap } from './minimap'
@@ -7,6 +7,7 @@ import { Race, type RaceState } from './race'
 import { RaceDisplay } from './race-display'
 import { idleControls } from './simulation'
 import { bindTouchControls } from './touch-controls'
+import type { ViewStore } from './view-store'
 
 type GameElements = {
   canvas: HTMLCanvasElement
@@ -24,19 +25,18 @@ export class GameController {
   readonly lan: LanSession
 
   private readonly elements: GameElements
-  private readonly onView: (view: GameView) => void
+  private readonly gameView: ViewStore<GameView>
   private readonly onHud: (hud: RaceHud) => void
   private readonly display: RaceDisplay
   private readonly minimap: Minimap
   private readonly lifecycle = new AbortController()
   private readonly resetTouch: () => void
-  private view = initialGameView
   private hud = initialRaceHud
   private race?: Race
 
-  constructor(elements: GameElements, onView: (view: GameView) => void, onHud: (hud: RaceHud) => void, onLanView: (view: LanView) => void) {
+  constructor(elements: GameElements, gameView: ViewStore<GameView>, onHud: (hud: RaceHud) => void, lanView: ViewStore<LanView>) {
     this.elements = elements
-    this.onView = onView
+    this.gameView = gameView
     this.onHud = onHud
     this.display = new RaceDisplay(elements.stage)
     this.minimap = new Minimap(elements.map)
@@ -61,7 +61,7 @@ export class GameController {
         this.resetTouch()
         this.selectTrack(this.view.track)
       },
-    }, onLanView)
+    }, lanView)
     this.resetTouch = bindTouchControls(
       elements.stick,
       elements.pedals,
@@ -71,14 +71,17 @@ export class GameController {
     )
   }
 
+  private get view() {
+    return this.gameView.getSnapshot()
+  }
+
   private get phase() {
     return this.view.race.phase
   }
 
-  mount(initialTrack: TrackId) {
+  mount() {
     try {
-      this.race = new Race(this.elements.canvas, state => this.publishRace(state))
-      if (initialTrack !== this.view.track) this.selectTrack(initialTrack)
+      this.race = new Race(this.elements.canvas, this.view.track, state => this.publishRace(state))
       const thumbnails = this.race.thumbnails()
       this.race.run()
       this.update({ thumbnails, status: 'ready', canRotateFullscreen: this.display.fullscreen.canRotate })
@@ -215,8 +218,6 @@ export class GameController {
 
   private update(patch: Partial<GameView>) {
     if (this.lifecycle.signal.aborted) return
-    if ((Object.keys(patch) as (keyof GameView)[]).every(key => Object.is(this.view[key], patch[key]))) return
-    this.view = { ...this.view, ...patch }
-    this.onView(this.view)
+    this.gameView.patch(patch)
   }
 }

@@ -26,7 +26,6 @@ export function GameApp() {
   const continueButton = useRef<HTMLButtonElement>(null)
   const [trackCards] = useState(() => new Map(tracks.map(({ id }) => [id, createRef<HTMLButtonElement>()])))
   const game = useRef<GameController>(null)
-  const selectedBeforeLoad = useRef(initialGameView.track)
   const getGame = () => game.current ?? undefined
   const getLan = () => game.current?.lan
 
@@ -45,16 +44,16 @@ export function GameApp() {
           pedals: pedals.current!,
           help: help.current!,
           lobby: lobby.current!,
-        }, gameView.publish, hud.publish, lanView.publish)
+        }, gameView, hud.publish, lanView)
         game.current = controller
-        controller.mount(selectedBeforeLoad.current)
+        controller.mount()
       } catch (error) {
         if (cancelled) return
         console.error(error)
         game.current?.dispose()
         game.current = null
         hud.publish(initialRaceHud)
-        gameView.publish({ ...initialGameView, track: selectedBeforeLoad.current, status: 'load-failed' })
+        gameView.publish({ ...initialGameView, track: gameView.getSnapshot().track, status: 'load-failed' })
       }
     }
 
@@ -71,9 +70,7 @@ export function GameApp() {
       game.current.selectTrack(track)
       return
     }
-    selectedBeforeLoad.current = track
-    const current = gameView.getSnapshot()
-    if (current.track !== track) gameView.publish({ ...current, track })
+    gameView.patch({ track })
   }
 
   async function returnToTracks() {

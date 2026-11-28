@@ -5,7 +5,7 @@ type LockableOrientation = ScreenOrientation & {
 export function createRaceFullscreen(stage: HTMLElement, touch: boolean) {
   const orientation = screen.orientation as LockableOrientation | undefined
   const canLockLandscape = touch && typeof orientation?.lock === 'function'
-  let currentEntry: { target: HTMLElement } | undefined
+  let currentEntry: symbol | undefined
   let landscapeRequested = false
 
   return {
@@ -13,24 +13,21 @@ export function createRaceFullscreen(stage: HTMLElement, touch: boolean) {
       return !document.fullscreenElement && canLockLandscape && document.fullscreenEnabled
     },
 
-    async enter(target = stage, onEnter?: () => void) {
+    async enter() {
       if (document.fullscreenEnabled && !document.fullscreenElement) {
-        const entry = { target }
-        currentEntry = entry
+        const entry = currentEntry = Symbol()
         try {
-          await target.requestFullscreen()
-          if (currentEntry !== entry) {
-            // A newer entry for the same target owns its fullscreen state.
-            if (document.fullscreenElement === target && currentEntry?.target !== target) {
-              await document.exitFullscreen().catch(() => {})
-            }
-            return
-          }
-          onEnter?.()
+          await stage.requestFullscreen()
         } catch {
           // Orientation locking can also work in an installed app without fullscreen.
         }
-        if (currentEntry !== entry) return
+        if (currentEntry !== entry) {
+          // A newer request owns the stage. Only undo a late entry after exit.
+          if (currentEntry === undefined && document.fullscreenElement === stage) {
+            await document.exitFullscreen().catch(() => {})
+          }
+          return
+        }
       }
       if (canLockLandscape) {
         landscapeRequested = true
@@ -39,7 +36,6 @@ export function createRaceFullscreen(stage: HTMLElement, touch: boolean) {
     },
 
     exit() {
-      const entry = currentEntry
       currentEntry = undefined
       if (landscapeRequested) {
         try {
@@ -49,8 +45,7 @@ export function createRaceFullscreen(stage: HTMLElement, touch: boolean) {
         }
         landscapeRequested = false
       }
-      const fullscreen = document.fullscreenElement
-      if (fullscreen === entry?.target || fullscreen === stage || fullscreen === document.documentElement) {
+      if (document.fullscreenElement === stage) {
         return document.exitFullscreen().catch(() => {})
       }
     },

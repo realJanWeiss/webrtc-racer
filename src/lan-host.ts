@@ -1,11 +1,8 @@
-import { minimumPlayers, snapshotInterval } from './lan-protocol.ts'
-import type { ClientMessage, Lobby, ServerMessage, Snapshot } from './lan-protocol.ts'
-import { physicsStep } from './physics.ts'
-import type { Controls } from './physics.ts'
+import { minimumPlayers, snapshotInterval, type ClientMessage, type Lobby, type ServerMessage, type Snapshot } from './lan-protocol.ts'
+import { physicsStep, type Controls } from './physics.ts'
 import { createRoute } from './route.ts'
-import { defaultTrackId, isDrivingPhase, isTrackId, primaryRiderSlot, riderSlots, tracksById } from './game-config.ts'
-import { Simulation } from './simulation.ts'
-import type { Impact } from './simulation.ts'
+import { countdownSeconds, defaultTrackId, isDrivingPhase, isTrackId, primaryRiderSlot, riderSlots, tracksById } from './game-config.ts'
+import { Simulation, type Impact } from './simulation.ts'
 
 type Rider = { send: (message: ServerMessage) => void; inputAt: number }
 
@@ -52,7 +49,7 @@ export class LanHost {
       this.simulation = new Simulation(createRoute(tracksById[this.track]), [...this.players.keys()])
       this.inputs.clear()
       this.impacts = []
-      this.countdown = 3
+      this.countdown = countdownSeconds
       this.phase = 'countdown'
       this.accumulator = 0
       this.previous = this.snapshotAt = performance.now()
@@ -92,11 +89,11 @@ export class LanHost {
   }
 
   private finishIfDone() {
-    if (this.phase !== 'racing' || ![...this.players.keys()].every(slot => this.simulation!.riders[slot].finish !== null)) return
+    if (this.phase !== 'racing' || ![...this.players.keys()].every(slot => this.simulation!.riders[slot].finish !== null)) return false
     this.phase = 'finished'
     clearInterval(this.timer)
     this.snapshot()
-    this.lobby()
+    return true
   }
 
   private tick() {
@@ -118,7 +115,7 @@ export class LanHost {
         this.simulation!.step(physicsStep, this.inputs, event => this.impacts.push(event))
       }
     }
-    this.finishIfDone()
+    if (this.finishIfDone()) this.lobby()
     if (isDrivingPhase(this.phase) && now - this.snapshotAt >= snapshotInterval) {
       this.snapshotAt = now - (now - this.snapshotAt) % snapshotInterval
       this.snapshot()

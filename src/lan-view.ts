@@ -34,12 +34,15 @@ export const initialLanView: LanView = {
   starting: false,
 }
 
-export function canStartLanRace(lobby?: Lobby) {
-  return !!lobby && lobby.slot === lobby.host && lobby.players.length >= minimumPlayers &&
+function canConfigureLobby(lobby?: Lobby): lobby is Lobby {
+  return !!lobby && lobby.slot === lobby.host &&
     (lobby.phase === 'ready' || lobby.phase === 'finished')
 }
 
+export function canStartLanRace(lobby?: Lobby) {
+  return canConfigureLobby(lobby) && lobby.players.length >= minimumPlayers
+}
+
 export function canInviteLanRider({ lobby, pairing }: LanView) {
-  return pairing.phase === 'lobby' && !!lobby && lobby.slot === lobby.host && lobby.players.length < riderSlots.length &&
-    (lobby.phase === 'ready' || lobby.phase === 'finished')
+  return pairing.phase === 'lobby' && canConfigureLobby(lobby) && lobby.players.length < riderSlots.length
 }

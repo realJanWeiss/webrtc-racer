@@ -4,16 +4,20 @@ import styles from './buttons.module.css'
 
 type ButtonProps = Omit<ComponentProps<'button'>, 'type'>
 
-export function OutlineButton({ className, ...props }: ButtonProps) {
-  return <button {...props} type="button" className={className ? `${styles.outlineButton} ${className}` : styles.outlineButton} />
+function Button({ baseClass, className, ...props }: ButtonProps & { baseClass: string }) {
+  return <button {...props} type="button" className={className ? `${baseClass} ${className}` : baseClass} />
 }
 
-export function PrimaryButton({ className, ...props }: ButtonProps) {
-  return <button {...props} type="button" className={className ? `${styles.primaryButton} ${className}` : styles.primaryButton} />
+export function OutlineButton(props: ButtonProps) {
+  return <Button {...props} baseClass={styles.outlineButton} />
 }
 
-export function PlainButton({ className, ...props }: ButtonProps) {
-  return <button {...props} type="button" className={className ? `${styles.plainButton} ${className}` : styles.plainButton} />
+export function PrimaryButton(props: ButtonProps) {
+  return <Button {...props} baseClass={styles.primaryButton} />
+}
+
+export function PlainButton(props: ButtonProps) {
+  return <Button {...props} baseClass={styles.plainButton} />
 }
 
 export function PlayButton({ children, ...props }: ButtonProps) {

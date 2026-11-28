@@ -21,6 +21,7 @@ type StageRefs = {
 
 const digits = (value: number, length = 2) => String(value).padStart(length, '0')
 const speedBars = Array.from({ length: 14 }, (_, index) => index)
+const elapsedMilliseconds = ({ time }: RaceHud) => Math.floor(time * 1000)
 
 function formatTime(ms: number) {
   return `${digits(Math.floor(ms / 60000))}:${digits(Math.floor(ms / 1000) % 60)}.${digits(ms % 1000, 3)}`
@@ -36,7 +37,7 @@ function RaceTime({ hud }: { hud: ViewStore<RaceHud> }) {
     node.appendChild(text)
     let displayedMs: number | undefined
     const updateClock = () => {
-      const ms = Math.floor(hud.getSnapshot().time * 1000)
+      const ms = elapsedMilliseconds(hud.getSnapshot())
       if (ms === displayedMs) return
       displayedMs = ms
       text.data = formatTime(ms)
@@ -269,7 +270,7 @@ function RaceOverlay({ gameView, hud, continueButton, getGame, returnToTracks }:
     <StageOverlay id="overlay" hidden={!phase}>
       <div id="overlay-label" className={styles.trackType}>{finished ? 'Ziel erreicht' : 'Rennen pausiert'}</div>
       {resultTrack === undefined ? (
-        <><h2 id="overlay-title">Pause</h2><p id="overlay-detail" /></>
+        <h2 id="overlay-title">Pause</h2>
       ) : (
         <RaceResult hud={hud} track={resultTrack} />
       )}
@@ -287,7 +288,7 @@ function RaceOverlay({ gameView, hud, continueButton, getGame, returnToTracks }:
 function RaceResult({ hud, track }: { hud: ViewStore<RaceHud>; track: GameView['track'] }) {
   const position = useSyncExternalStore(hud.subscribe, () => hud.getSnapshot().position)
   const riderCount = useSyncExternalStore(hud.subscribe, () => hud.getSnapshot().riderCount)
-  const time = useSyncExternalStore(hud.subscribe, () => Math.floor(hud.getSnapshot().time * 1000))
+  const time = useSyncExternalStore(hud.subscribe, () => elapsedMilliseconds(hud.getSnapshot()))
 
   return (
     <>

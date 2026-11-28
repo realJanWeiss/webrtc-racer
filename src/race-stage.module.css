@@ -101,7 +101,6 @@
 .overlayPanel .trackType { justify-content: center; }
 .overlayPanel h2 { margin: 9px 0; font: italic 950 clamp(32px, 5vw, 48px)/1.12 var(--display); letter-spacing: -.06em; }
 .overlayPanel p { color: var(--muted); font-size: 14px; }
-.overlayPanel p:empty { display: none; }
 .overlayPanel .continueButton { display: flex; margin: 22px auto 0; }
 
 @media (max-width: 630px) {
