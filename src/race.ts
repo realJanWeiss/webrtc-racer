@@ -2,13 +2,14 @@ import * as T from 'three'
 import { createBike } from './bike'
 import { RaceAudio } from './race-audio'
 import {
-  countdownSeconds, isDrivingPhase, laps, maxSpeed, primaryRiderSlot, riderSlots, tracks,
+  isDrivingPhase, laps, maxSpeed, primaryRiderSlot, riderSlots, tracks,
   type RacePhase, type TrackId,
 } from './game-config'
-import { curbGripLoss, physicsStep, type Controls } from './physics'
+import { curbGripLoss, type Controls } from './physics'
+import { RaceRun } from './race-run'
 import { createWorld } from './tracks'
 import { getRouteDistance, type Route } from './route'
-import { gridPoses, idleControls, racePosition, Simulation, type RiderPose } from './simulation'
+import { gridPoses, idleControls, racePosition, type RiderPose } from './simulation'
 import { snapshotInterval, type Snapshot } from './lan-protocol'
 
 type Rider = RiderPose & {
@@ -47,8 +48,7 @@ export class Race {
   private countdown = 0
   private previous: number | undefined
   private lastUpdate = 0
-  private accumulator = 0
-  private simulation!: Simulation
+  private localRun?: RaceRun
   private readonly localInput = new Map([[primaryRiderSlot, idleControls]])
   private online: { race: number; slot: number; receivedAt: number; sequence: number } | undefined
   private guestFrames: Snapshot[] = []
@@ -79,10 +79,11 @@ export class Race {
 
   start(portrait: boolean) {
     this.online = undefined
-    this.resetGrid()
+    const run = this.localRun = new RaceRun(this.world.route, [primaryRiderSlot])
+    this.resetGrid(run.riders)
     this.portrait = portrait
-    this.phase = 'countdown'
-    this.countdown = countdownSeconds
+    this.phase = run.phase
+    this.countdown = run.countdown
     this.publish()
   }
 
@@ -124,6 +125,7 @@ export class Race {
     if (isNewRace) {
       this.guestFrames = []
       this.clockOffset = Infinity
+      this.localRun = undefined
       this.world = this.worlds.get(snapshot.track)!
       this.resetGrid()
     }
@@ -184,6 +186,7 @@ export class Race {
 
   select(track: TrackId) {
     this.online = undefined
+    this.localRun = undefined
     this.world = this.worlds.get(track)!
     this.phase = 'ready'
     this.keys.clear()
@@ -242,19 +245,7 @@ export class Race {
       }
       const active = !this.portrait && isDrivingPhase(this.phase)
       if (!active && !this.resetCamera) return
-      let raceTime = dt
-      if (active && this.phase === 'countdown') {
-        this.countdown -= dt
-        raceTime = Math.max(0, -this.countdown)
-        if (this.countdown <= 0) this.phase = 'racing'
-      }
-      if (active && this.phase === 'racing') {
-        this.accumulator += raceTime
-        while (this.accumulator >= physicsStep && this.phase === 'racing') {
-          this.update(physicsStep)
-          this.accumulator -= physicsStep
-        }
-      }
+      if (active && this.localRun) this.advanceLocal(this.localRun, dt)
       if (active && (now - this.lastUpdate > 40 || this.phase === 'finished')) {
         this.publish()
         this.lastUpdate = now
@@ -281,17 +272,15 @@ export class Race {
     this.camera.updateProjectionMatrix()
   }
 
-  private resetGrid() {
-    this.simulation = new Simulation(this.world.route, [primaryRiderSlot])
+  private resetGrid(poses = gridPoses()) {
     this.world.riders.forEach((rider, i) => {
-      const pose = this.simulation.riders[i]
+      const pose = poses[i]
       Object.assign(rider, pose)
       Object.assign(rider.previousPose, pose)
       rider.bike.node.visible = true
       rider.bike.body.rotation.set(0, 0, 0)
     })
     this.time = 0
-    this.accumulator = 0
     this.previous = undefined
     this.resetCamera = true
   }
@@ -311,18 +300,17 @@ export class Race {
     for (const wheel of bike.wheels) wheel.rotation.x = wheelAngle
   }
 
-  private update(dt: number) {
+  private advanceLocal(run: RaceRun, dt: number) {
     const { riders } = this.world
-    riders.forEach((rider, i) => Object.assign(rider.previousPose, this.simulation.riders[i]))
     this.localInput.set(primaryRiderSlot, this.controls())
-    this.simulation.step(dt, this.localInput, impact => this.audio.impact(impact.kind, impact.strength))
-    riders.forEach((rider, i) => Object.assign(rider, this.simulation.riders[i]))
-    const player = riders[primaryRiderSlot]
-    this.time = player.finish ?? this.simulation.time
-    if (player.finish !== null) {
-      this.phase = 'finished'
-      this.keys.clear()
-    }
+    run.advance(dt, this.localInput, impact => this.audio.impact(impact.kind, impact.strength), () => {
+      riders.forEach((rider, i) => Object.assign(rider.previousPose, run.riders[i]))
+    })
+    riders.forEach((rider, i) => Object.assign(rider, run.riders[i]))
+    this.phase = run.phase
+    this.countdown = run.countdown
+    this.time = run.riders[primaryRiderSlot].finish ?? run.time
+    if (this.phase === 'finished') this.keys.clear()
   }
 
   private render(dt: number, onlineBlend?: number, previous?: RiderPose[], current?: RiderPose[]) {
@@ -332,7 +320,7 @@ export class Race {
     const player = riders[slot]
     const startView = this.phase === 'ready' || this.phase === 'finished'
     // Interpolate between the most recent simulation poses.
-    const blend = onlineBlend ?? (startView ? 1 : this.accumulator / physicsStep)
+    const blend = onlineBlend ?? (startView ? 1 : this.localRun?.blend ?? 0)
     riders.forEach((rider, i) => {
       const pose = current?.[i] ?? rider
       rider.bike.node.visible = pose.active

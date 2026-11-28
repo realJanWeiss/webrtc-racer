@@ -1,25 +1,27 @@
 import { minimumPlayers, snapshotInterval, type ClientMessage, type Lobby, type ServerMessage, type Snapshot } from './lan-protocol.ts'
 import { physicsStep, type Controls } from './physics.ts'
 import { createRoute } from './route.ts'
-import { countdownSeconds, defaultTrackId, isDrivingPhase, isTrackId, primaryRiderSlot, riderSlots, tracksById } from './game-config.ts'
-import { Simulation, type Impact } from './simulation.ts'
+import { defaultTrackId, isDrivingPhase, isTrackId, primaryRiderSlot, riderSlots, tracksById } from './game-config.ts'
+import { RaceRun } from './race-run.ts'
+import type { Impact } from './simulation.ts'
 
 type Rider = { send: (message: ServerMessage) => void; inputAt: number }
 
 export class LanHost {
   private players = new Map<number, Rider>()
   private inputs = new Map<number, Controls>()
-  private phase: Lobby['phase'] = 'ready'
-  private simulation?: Simulation
+  private run?: RaceRun
   private track = defaultTrackId
   private race = 0
   private sequence = 0
-  private countdown = 0
   private impacts: Impact[] = []
-  private accumulator = 0
   private previous = 0
   private snapshotAt = 0
   private timer?: number
+
+  private get phase(): Lobby['phase'] {
+    return this.run?.phase ?? 'ready'
+  }
 
   add(send: Rider['send']) {
     const slot = riderSlots.findIndex((_, index) => !this.players.has(index))
@@ -32,8 +34,9 @@ export class LanHost {
   remove(slot: number) {
     this.players.delete(slot)
     this.inputs.delete(slot)
-    if (isDrivingPhase(this.phase)) this.simulation?.abandon(slot)
-    this.finishIfDone()
+    const previousPhase = this.phase
+    this.run?.abandon(slot)
+    if (previousPhase !== 'finished' && this.phase === 'finished') this.finishRace()
     this.lobby()
   }
 
@@ -46,12 +49,9 @@ export class LanHost {
       this.track = message.track
       this.race++
       this.sequence = 0
-      this.simulation = new Simulation(createRoute(tracksById[this.track]), [...this.players.keys()])
+      this.run = new RaceRun(createRoute(tracksById[this.track]), [...this.players.keys()])
       this.inputs.clear()
       this.impacts = []
-      this.countdown = countdownSeconds
-      this.phase = 'countdown'
-      this.accumulator = 0
       this.previous = this.snapshotAt = performance.now()
       this.lobby()
       this.snapshot()
@@ -69,54 +69,50 @@ export class LanHost {
     this.players.clear()
   }
 
-  private lobby() {
+  private lobby(phase = this.phase) {
     const players = [...this.players.keys()]
     for (const [slot, player] of this.players) {
-      player.send({ type: 'lobby', slot, host: primaryRiderSlot, players, phase: this.phase })
+      player.send({ type: 'lobby', slot, host: primaryRiderSlot, players, phase })
     }
   }
 
   private snapshot() {
-    const simulation = this.simulation
-    if (!simulation || this.phase === 'ready') return
+    const run = this.run
+    if (!run) return
     const snapshot: Snapshot = {
-      type: 'snapshot', phase: this.phase, track: this.track, race: this.race, time: simulation.time,
+      type: 'snapshot', phase: run.phase, track: this.track, race: this.race, time: run.time,
       sequence: this.sequence++, sentAt: performance.now(),
-      countdown: this.countdown, riders: simulation.riders, impacts: this.impacts,
+      countdown: run.countdown, riders: run.riders, impacts: this.impacts,
     }
     this.impacts = []
     for (const player of this.players.values()) player.send(snapshot)
   }
 
-  private finishIfDone() {
-    if (this.phase !== 'racing' || ![...this.players.keys()].every(slot => this.simulation!.riders[slot].finish !== null)) return false
-    this.phase = 'finished'
+  private finishRace() {
     clearInterval(this.timer)
     this.snapshot()
-    return true
   }
 
   private tick() {
+    const run = this.run
+    if (!run) return
+    const previousPhase = run.phase
+    if (previousPhase === 'finished') return
     const now = performance.now()
-    this.accumulator += Math.min((now - this.previous) / 1000, 0.1)
+    const elapsed = Math.min((now - this.previous) / 1000, 0.1)
     this.previous = now
     for (const [slot, player] of this.players) {
       if (now - player.inputAt > 500) this.inputs.delete(slot)
     }
-    while (this.accumulator >= physicsStep) {
-      this.accumulator -= physicsStep
-      if (this.phase === 'countdown') {
-        this.countdown = Math.max(0, this.countdown - physicsStep)
-        if (this.countdown <= 1e-9) {
-          this.phase = 'racing'
-          this.lobby()
-        }
-      } else {
-        this.simulation!.step(physicsStep, this.inputs, event => this.impacts.push(event))
-      }
+    run.advance(elapsed, this.inputs, event => this.impacts.push(event))
+    const phase = run.phase
+    if (previousPhase === 'countdown' && phase !== 'countdown') this.lobby('racing')
+    if (phase === 'finished') {
+      this.finishRace()
+      this.lobby()
+      return
     }
-    if (this.finishIfDone()) this.lobby()
-    if (isDrivingPhase(this.phase) && now - this.snapshotAt >= snapshotInterval) {
+    if (now - this.snapshotAt >= snapshotInterval) {
       this.snapshotAt = now - (now - this.snapshotAt) % snapshotInterval
       this.snapshot()
     }
