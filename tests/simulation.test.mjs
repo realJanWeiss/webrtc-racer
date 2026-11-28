@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { laps, tracks } from '../src/game-config.ts'
+import { laps, tracksById } from '../src/game-config.ts'
 import { createHandling, physicsStep, riderContact } from '../src/physics.ts'
 import { createRoute } from '../src/route.ts'
 import { racePosition, Simulation } from '../src/simulation.ts'
 
 test('a rider collision across the start line registers once per contact', () => {
-  const length = createRoute(tracks[0]).length
+  const length = createRoute(tracksById.city).length
   const rider = { distance: length - 0.5, lateral: 0, speed: 50 }
   const opponent = { distance: 0.5, lateral: 0, speed: 25 }
   const handling = createHandling()
@@ -22,7 +22,7 @@ test('a rider collision across the start line registers once per contact', () =>
 })
 
 test('riders are ranked by finish time and abandoned riders drop out of the standings', () => {
-  const route = createRoute(tracks[0])
+  const route = createRoute(tracksById.city)
   const simulation = new Simulation(route, [0, 1, 2, 3])
   const [first, second, abandoned] = simulation.riders
   const finishLine = route.length * laps

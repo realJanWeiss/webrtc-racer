@@ -3,7 +3,7 @@ import type { ClientMessage, Lobby, ServerMessage, Snapshot } from './lan-protoc
 import { physicsStep } from './physics.ts'
 import type { Controls } from './physics.ts'
 import { createRoute } from './route.ts'
-import { colors, isDrivingPhase, tracks } from './game-config.ts'
+import { defaultTrackId, isDrivingPhase, isTrackId, primaryRiderSlot, riderSlots, tracksById } from './game-config.ts'
 import { Simulation } from './simulation.ts'
 import type { Impact } from './simulation.ts'
 
@@ -14,7 +14,7 @@ export class LanHost {
   private inputs = new Map<number, Controls>()
   private phase: Lobby['phase'] = 'ready'
   private simulation?: Simulation
-  private track = 0
+  private track = defaultTrackId
   private race = 0
   private sequence = 0
   private countdown = 0
@@ -25,7 +25,7 @@ export class LanHost {
   private timer?: number
 
   add(send: Rider['send']) {
-    const slot = colors.findIndex((_, index) => !this.players.has(index))
+    const slot = riderSlots.findIndex((_, index) => !this.players.has(index))
     if (slot < 0 || isDrivingPhase(this.phase)) throw new Error('Das Rennen läuft oder die Lobby ist voll.')
     this.players.set(slot, { send, inputAt: 0 })
     this.lobby()
@@ -44,12 +44,12 @@ export class LanHost {
     const player = this.players.get(slot)
     if (!player) return
     if (message?.type === 'start') {
-      if (slot !== 0 || this.players.size < minimumPlayers || isDrivingPhase(this.phase)) return
-      if (!Number.isInteger(message.track) || !tracks[message.track]) return
+      if (slot !== primaryRiderSlot || this.players.size < minimumPlayers || isDrivingPhase(this.phase)) return
+      if (!isTrackId(message.track)) return
       this.track = message.track
       this.race++
       this.sequence = 0
-      this.simulation = new Simulation(createRoute(tracks[this.track]), [...this.players.keys()])
+      this.simulation = new Simulation(createRoute(tracksById[this.track]), [...this.players.keys()])
       this.inputs.clear()
       this.impacts = []
       this.countdown = 3
@@ -75,7 +75,7 @@ export class LanHost {
   private lobby() {
     const players = [...this.players.keys()]
     for (const [slot, player] of this.players) {
-      player.send({ type: 'lobby', slot, host: 0, players, phase: this.phase })
+      player.send({ type: 'lobby', slot, host: primaryRiderSlot, players, phase: this.phase })
     }
   }
 

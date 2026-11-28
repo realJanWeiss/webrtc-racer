@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { isDrivingPhase, tracks, type RacePhase } from './game-config'
+import { isDrivingPhase, tracks, type RacePhase, type TrackId } from './game-config'
 import type { GameController } from './game-controller'
 import { initialGameView } from './game-view'
 import { LanDialog } from './lan-dialog'
@@ -22,7 +22,7 @@ export function GameApp() {
   const help = useRef<HTMLDialogElement>(null)
   const lobby = useRef<HTMLDialogElement>(null)
   const continueButton = useRef<HTMLButtonElement>(null)
-  const trackCards = useRef<Array<HTMLButtonElement | null>>([])
+  const trackCards = useRef<Partial<Record<TrackId, HTMLButtonElement | null>>>({})
   const game = useRef<GameController>(null)
   const selectedBeforeLoad = useRef(initialGameView.track)
   const getGame = useCallback(() => game.current ?? undefined, [])
@@ -77,7 +77,7 @@ export function GameApp() {
     }
   }, [phase, waiting])
 
-  function selectTrack(track: number) {
+  function selectTrack(track: TrackId) {
     if (game.current) {
       game.current.selectTrack(track)
       return
@@ -87,8 +87,8 @@ export function GameApp() {
   }
 
   async function returnToTracks() {
-    const index = await game.current?.backToTracks()
-    if (index !== undefined) trackCards.current[index]?.focus({ preventScroll: true })
+    const track = await game.current?.backToTracks()
+    if (track !== undefined) trackCards.current[track]?.focus({ preventScroll: true })
   }
 
   return (
@@ -110,12 +110,12 @@ export function GameApp() {
         <section className={styles.selection} aria-labelledby="selection-title">
           <h2 id="selection-title"><Icon name="flag" /> Strecke wählen</h2>
           <div className={styles.trackGrid}>
-            {tracks.map((track, index) => (
-              <button key={track.id} className={styles.trackCard} type="button" data-track={index}
-                ref={node => { trackCards.current[index] = node }}
-                aria-pressed={index === view.track} disabled={view.online || (phase !== 'ready' && phase !== 'finished')}
-                onClick={() => selectTrack(index)}>
-                <div className={styles.trackThumb} style={view.thumbnails[index] ? { backgroundImage: `url("${view.thumbnails[index]}")` } : undefined} />
+            {tracks.map(track => (
+              <button key={track.id} className={styles.trackCard} type="button" data-track={track.id}
+                ref={node => { trackCards.current[track.id] = node }}
+                aria-pressed={track.id === view.track} disabled={view.online || (phase !== 'ready' && phase !== 'finished')}
+                onClick={() => selectTrack(track.id)}>
+                <div className={styles.trackThumb} style={view.thumbnails[track.id] ? { backgroundImage: `url("${view.thumbnails[track.id]}")` } : undefined} />
                 <div className={styles.trackCardCopy}><span>{track.location}</span><strong>{track.name}</strong><small>{track.subtitle}</small></div>
                 <span className={styles.trackRadio}><Icon name="check" /></span>
               </button>

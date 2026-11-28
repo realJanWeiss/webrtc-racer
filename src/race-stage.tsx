@@ -1,5 +1,5 @@
 import type { ComponentProps, Ref } from 'react'
-import { colors, isDrivingPhase, laps, maxSpeed, tracks } from './game-config'
+import { isDrivingPhase, laps, maxSpeed, riderSlots, tracksById } from './game-config'
 import type { GameController } from './game-controller'
 import type { GameView } from './game-view'
 import { OutlineButton, PlainButton, PlayButton } from './ui/buttons'
@@ -59,8 +59,8 @@ export function RaceStage({ view, nodes, getGame, returnToTracks }: {
   const active = isDrivingPhase(phase)
   const finished = race?.phase === 'finished'
   const waiting = race?.waitingForLandscape ?? false
-  const riderCount = race?.riderCount ?? colors.length
-  const track = tracks[view.track]
+  const riderCount = race?.riderCount ?? riderSlots.length
+  const track = tracksById[view.track]
   const [first, second] = track.name.split(' ')
   const time = formatTime(race?.time ?? 0)
   const bars = Math.ceil((race?.speed ?? 0) / Math.round(maxSpeed * 3.6) * speedBars.length)
@@ -85,7 +85,7 @@ export function RaceStage({ view, nodes, getGame, returnToTracks }: {
         <div className={styles.trackType}><span /><span id="track-type">{track.location}</span></div>
         <h1 id="track-name">{first}<br /><em>{second}</em></h1>
         <div className={styles.raceMeta}>
-          <span><Icon name="flag" /> {laps} Runden</span><span><Icon name="riders" /> {colors.length - 1} Gegner</span>
+          <span><Icon name="flag" /> {laps} Runden</span><span><Icon name="riders" /> {riderSlots.length - 1} Gegner</span>
         </div>
         <RaceActions>
           <PlayButton id="start" disabled={status !== 'ready' || view.starting} onClick={() => void getGame()?.start()}>

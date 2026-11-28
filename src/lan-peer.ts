@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from './lan-protocol'
+import { encodeLanMessage, type ClientMessage, type ServerMessage } from './lan-protocol'
 
 // The URL fragment travels between players and is never sent to the static host.
 export const invitePrefix = '#einladung='
@@ -108,7 +108,7 @@ export class LanPeer {
       return
     }
     try {
-      channel.send(JSON.stringify(message))
+      channel.send(encodeLanMessage(message))
     } catch {
       this.lost()
     }

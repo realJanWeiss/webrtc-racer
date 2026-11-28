@@ -1,12 +1,12 @@
 import type { Controls } from './physics.ts'
-import type { RacePhase } from './game-config.ts'
+import { tracks, type RacePhase, type TrackId } from './game-config.ts'
 import type { Impact, RiderPose } from './simulation.ts'
 
 export const snapshotInterval = 50
 export const minimumPlayers = 2
 
 export type ClientMessage =
-  | { type: 'start'; track: number }
+  | { type: 'start'; track: TrackId }
   | { type: 'input'; controls: Controls }
 
 export type Lobby = {
@@ -20,7 +20,7 @@ export type Lobby = {
 export type Snapshot = {
   type: 'snapshot'
   phase: Exclude<Lobby['phase'], 'ready'>
-  track: number
+  track: TrackId
   sequence: number
   sentAt: number
   race: number
@@ -31,3 +31,31 @@ export type Snapshot = {
 }
 
 export type ServerMessage = Lobby | Snapshot
+
+type LanMessage = ClientMessage | ServerMessage
+
+// Keep the existing wire values independent of track display order.
+const wireTrackNumbers: Record<TrackId, number> = { city: 0, circuit: 1 }
+
+export function encodeLanMessage(message: LanMessage): string {
+  if (message.type === 'start' || message.type === 'snapshot') {
+    return JSON.stringify({ ...message, track: wireTrackNumbers[message.track] })
+  }
+  return JSON.stringify(message)
+}
+
+export function decodeLanMessage(data: string): LanMessage | undefined {
+  let message: { type?: unknown; track?: unknown } | null
+  try { message = JSON.parse(data) } catch { return }
+  switch (message?.type) {
+    case 'start':
+    case 'snapshot': {
+      const track = tracks.find(({ id }) => wireTrackNumbers[id] === message.track)?.id
+      if (track !== undefined) return { ...message, track } as LanMessage
+      return
+    }
+    case 'input':
+    case 'lobby':
+      return message as LanMessage
+  }
+}

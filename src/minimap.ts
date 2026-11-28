@@ -1,6 +1,6 @@
 import type { RaceState } from './race'
 import { getRouteDistance, type Route } from './route'
-import { colors } from './game-config'
+import { riderSlots } from './game-config'
 
 function layoutRoute(route: Route, width: number, height: number) {
   const xs = route.points.map(point => point.x)
@@ -55,7 +55,7 @@ export class Minimap {
       const { point } = route.frame(getRouteDistance(rider.distance), rider.lateral * 2)
       ctx.beginPath()
       ctx.arc(...project(point.x, point.z), i === slot ? 5.4 : 3.7, 0, Math.PI * 2)
-      ctx.fillStyle = colors[i]
+      ctx.fillStyle = riderSlots[i].color
       ctx.fill()
       if (i === slot) {
         ctx.strokeStyle = '#fff'

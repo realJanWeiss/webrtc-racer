@@ -1,3 +1,4 @@
+import type { TrackId } from './game-config'
 import { LanPairing } from './lan-pairing'
 import { invitePrefix } from './lan-peer'
 import type { ServerMessage, Snapshot } from './lan-protocol'
@@ -6,10 +7,10 @@ import type { Controls } from './physics'
 import type { RaceDisplay } from './race-display'
 
 type RaceEvents = {
-  prepareLobby: () => number | undefined
+  prepareLobby: () => TrackId | undefined
   unlockAudio: () => void
   readControls: () => Controls | undefined
-  startRace: (track: number) => void
+  startRace: (track: TrackId) => void
   applySnapshot: (snapshot: Snapshot, slot: number) => void
   leaveRace: () => void
 }
@@ -97,7 +98,7 @@ export class LanSession {
     if (canInviteLanRider(this.view)) void this.pairing.invite()
   }
 
-  chooseTrack(track: number) {
+  chooseTrack(track: TrackId) {
     this.update({ track })
   }
 

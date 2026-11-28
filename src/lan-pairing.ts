@@ -1,6 +1,7 @@
 import { LanHost } from './lan-host'
 import { LanPeer, readInvite } from './lan-peer'
-import type { ClientMessage, ServerMessage } from './lan-protocol'
+import { primaryRiderSlot } from './game-config'
+import { decodeLanMessage, type ClientMessage, type ServerMessage } from './lan-protocol'
 import { lanFailure, pairingError, type PairingState } from './lan-view'
 
 export class LanPairing {
@@ -55,9 +56,8 @@ export class LanPairing {
         },
         message: data => {
           if (slot === undefined || data.length > 1024) return
-          let message: ClientMessage
-          try { message = JSON.parse(data) } catch { return }
-          host.receive(slot, message)
+          const message = decodeLanMessage(data)
+          if (message?.type === 'start' || message?.type === 'input') host.receive(slot, message)
         },
         lost: () => {
           if (slot !== undefined) {
@@ -88,9 +88,8 @@ export class LanPairing {
           this.events.change({ phase: 'lobby' })
         },
         message: data => {
-          let message: ServerMessage
-          try { message = JSON.parse(data) } catch { return }
-          this.events.receive(message)
+          const message = decodeLanMessage(data)
+          if (message?.type === 'snapshot' || message?.type === 'lobby') this.events.receive(message)
         },
         lost: () => {
           if (this.pending !== host && this.guest !== host) return
@@ -124,7 +123,7 @@ export class LanPairing {
   send(message: ClientMessage) {
     if (this.host) {
       if (message.type === 'start') this.cancelInvite()
-      this.host.receive(0, message)
+      this.host.receive(primaryRiderSlot, message)
     } else this.guest?.send(message)
   }
 

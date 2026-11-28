@@ -1,4 +1,4 @@
-import { isDrivingPhase } from './game-config'
+import { isDrivingPhase, type TrackId } from './game-config'
 import { initialGameView, type GameView } from './game-view'
 import { LanSession } from './lan-session'
 import type { LanView } from './lan-view'
@@ -72,7 +72,7 @@ export class GameController {
     return this.view.race?.phase ?? 'ready'
   }
 
-  mount(initialTrack: number) {
+  mount(initialTrack: TrackId) {
     try {
       this.race = new Race(this.elements.canvas, state => this.publishRace(state))
       if (initialTrack !== this.view.track) this.selectTrack(initialTrack)
@@ -89,7 +89,7 @@ export class GameController {
     this.bindEvents()
   }
 
-  selectTrack(track: number) {
+  selectTrack(track: TrackId) {
     this.update({ track })
     this.race?.select(track)
   }

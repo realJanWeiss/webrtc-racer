@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
-import { colors, isDrivingPhase, tracks } from './game-config'
+import { isDrivingPhase, isTrackId, riderSlots, tracks } from './game-config'
 import { minimumPlayers, type Lobby } from './lan-protocol'
 import type { LanSession } from './lan-session'
 import { canInviteLanRider, canStartLanRace, pairingError, type LanView, type PairingRole, type PairingState } from './lan-view'
@@ -26,7 +26,7 @@ function lobbyStatus(lobby: Lobby) {
     : players.length < minimumPlayers ? 'Lade jemanden ein, um zu starten.'
     : slot === host ? 'Wähle die Strecke und starte das Rennen.'
     : 'Du bist verbunden. Der Gastgeber startet das Rennen.'
-  return `${players.length} von ${colors.length} Fahrerplätzen belegt. ${message}`
+  return `${players.length} von ${riderSlots.length} Fahrerplätzen belegt. ${message}`
 }
 
 type PairingScreenState = Exclude<PairingState, { phase: 'menu' | 'lobby' }>
@@ -56,7 +56,7 @@ export default function LanDialogContent({ view, getSession }: { view: LanView; 
       <p id="lan-status" className={styles.lanStatus} role="status">{status}</p>
       <ul id="lan-roster" className={styles.lanRoster} aria-label="Verbundene Fahrer" hidden={!lobby}>
         {lobby?.players.map(slot => (
-          <li key={slot} style={{ '--rider-color': colors[slot] } as CSSProperties}>
+          <li key={slot} style={{ '--rider-color': riderSlots[slot]?.color } as CSSProperties}>
             {slot === lobby.host ? 'Gastgeber' : `Fahrer ${slot + 1}`}{slot === lobby.slot && ' (du)'}
           </li>
         ))}
@@ -79,8 +79,11 @@ export default function LanDialogContent({ view, getSession }: { view: LanView; 
         )}
       </div>
       <label id="lan-track-label" className={styles.lanTrackLabel} hidden={!canStart}>Strecke
-        <select id="lan-track" className={styles.lanTrack} value={view.track} onChange={event => getSession()?.chooseTrack(Number(event.currentTarget.value))}>
-          {tracks.map((track, index) => <option key={track.id} value={index}>{track.name}</option>)}
+        <select id="lan-track" className={styles.lanTrack} value={view.track} onChange={event => {
+          const track = event.currentTarget.value
+          if (isTrackId(track)) getSession()?.chooseTrack(track)
+        }}>
+          {tracks.map(track => <option key={track.id} value={track.id}>{track.name}</option>)}
         </select>
       </label>
       <RaceActions>

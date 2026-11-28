@@ -134,7 +134,7 @@ test('two riders pair by QR and pasted reply, race, and handle a disconnect', as
     await host.getByRole('button', { name: 'Antwort bestätigen' }).click()
     for (const page of [host, guest]) await expect(page.locator('#lan-roster li')).toHaveCount(2)
 
-    await host.getByRole('combobox', { name: 'Strecke' }).selectOption('1')
+    await host.getByRole('combobox', { name: 'Strecke' }).selectOption('circuit')
     await host.getByRole('button', { name: 'Rennen starten' }).click()
     for (const page of [host, guest]) {
       await expect(stage(page)).toHaveAttribute('data-phase', 'racing', { timeout: 20_000 })

@@ -1,7 +1,10 @@
 import * as T from 'three'
 import { createBike } from './bike'
 import { RaceAudio } from './race-audio'
-import { colors, isDrivingPhase, laps, maxSpeed, tracks, type RacePhase } from './game-config'
+import {
+  defaultTrackId, isDrivingPhase, laps, maxSpeed, primaryRiderSlot, riderSlots, tracks,
+  type RacePhase, type TrackId,
+} from './game-config'
 import { curbGripLoss, physicsStep, type Controls } from './physics'
 import { createWorld } from './tracks'
 import { getRouteDistance } from './route'
@@ -36,7 +39,7 @@ export class Race {
   private touchControls = idleControls
   private readonly audio = new RaceAudio()
   private readonly camera = new T.PerspectiveCamera(49, 1, 0.12, 1200)
-  private readonly worlds: World[]
+  private readonly worlds = new Map<TrackId, World>()
   private world: World
   private phase: RacePhase = 'ready'
   private resumePhase: 'countdown' | 'racing' = 'racing'
@@ -47,7 +50,7 @@ export class Race {
   private lastUpdate = 0
   private accumulator = 0
   private simulation!: Simulation
-  private readonly localInput = new Map([[0, idleControls]])
+  private readonly localInput = new Map([[primaryRiderSlot, idleControls]])
   private online: { race: number; slot: number; receivedAt: number; sequence: number } | undefined
   private guestFrames: Snapshot[] = []
   private clockOffset = Infinity
@@ -60,17 +63,17 @@ export class Race {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
     this.onState = onState
-    this.worlds = tracks.map(track => {
+    for (const track of tracks) {
       const world = createWorld(track)
-      const riders = gridPoses().map((pose, i) => {
-        const bike = createBike(Number(colors[i].replace('#', '0x')), i === 0)
+      const riders = gridPoses().map((pose, slot) => {
+        const bike = createBike(Number(riderSlots[slot].color.replace('#', '0x')), slot === primaryRiderSlot)
         world.scene.add(bike.node)
         return { ...pose, bike, previousPose: { ...pose } }
       })
-      return { ...world, riders }
-    })
-    this.world = this.worlds[0]
-    this.select(0)
+      this.worlds.set(track.id, { ...world, riders })
+    }
+    this.world = this.worlds.get(defaultTrackId)!
+    this.select(defaultTrackId)
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(canvas)
   }
@@ -122,12 +125,12 @@ export class Race {
     if (isNewRace) {
       this.guestFrames = []
       this.clockOffset = Infinity
-      this.world = this.worlds[snapshot.track]
+      this.world = this.worlds.get(snapshot.track)!
       this.resetGrid()
     }
     const previousBlend = this.onlineBlend(receivedAt)
     this.online = { race: snapshot.race, slot, receivedAt, sequence: snapshot.sequence }
-    if (slot !== 0 && Number.isFinite(snapshot.sentAt)) {
+    if (slot !== primaryRiderSlot && Number.isFinite(snapshot.sentAt)) {
       this.clockOffset = Math.min(this.clockOffset, receivedAt - snapshot.sentAt)
       this.guestFrames.push(snapshot)
       if (this.guestFrames.length > 8) this.guestFrames.shift()
@@ -180,9 +183,9 @@ export class Race {
     this.publish()
   }
 
-  select(index: number) {
+  select(track: TrackId) {
     this.online = undefined
-    this.world = this.worlds[index]
+    this.world = this.worlds.get(track)!
     this.phase = 'ready'
     this.keys.clear()
     this.resetGrid()
@@ -212,7 +215,8 @@ export class Race {
     const preview = new T.PerspectiveCamera(51, 2.25, 0.1, 1200)
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(450, 200, false)
-    return this.worlds.map(world => {
+    const thumbnails: Partial<Record<TrackId, string>> = {}
+    for (const [track, world] of this.worlds) {
       const { point, direction, right } = world.route.frame(6)
       preview.position.copy(point).addScaledVector(direction, -6).addScaledVector(right, 5)
       preview.position.y = 7.5
@@ -222,10 +226,10 @@ export class Race {
       world.riders.forEach(rider => { rider.bike.node.visible = false })
       preview.lookAt(target)
       this.renderer.render(world.scene, preview)
-      const image = this.renderer.domElement.toDataURL('image/webp', 0.87)
+      thumbnails[track] = this.renderer.domElement.toDataURL('image/webp', 0.87)
       world.riders.forEach((rider, i) => { rider.bike.node.visible = visibility[i] })
-      return image
-    })
+    }
+    return thumbnails
   }
 
   run() {
@@ -279,7 +283,7 @@ export class Race {
   }
 
   private resetGrid() {
-    this.simulation = new Simulation(this.world.route, [0])
+    this.simulation = new Simulation(this.world.route, [primaryRiderSlot])
     this.world.riders.forEach((rider, i) => {
       const pose = this.simulation.riders[i]
       Object.assign(rider, pose)
@@ -311,10 +315,10 @@ export class Race {
   private update(dt: number) {
     const { riders } = this.world
     riders.forEach((rider, i) => Object.assign(rider.previousPose, this.simulation.riders[i]))
-    this.localInput.set(0, this.controls())
+    this.localInput.set(primaryRiderSlot, this.controls())
     this.simulation.step(dt, this.localInput, impact => this.audio.impact(impact.kind, impact.strength))
     riders.forEach((rider, i) => Object.assign(rider, this.simulation.riders[i]))
-    const player = riders[0]
+    const player = riders[primaryRiderSlot]
     this.time = player.finish ?? this.simulation.time
     if (player.finish !== null) {
       this.phase = 'finished'
@@ -325,7 +329,7 @@ export class Race {
   private render(dt: number, onlineBlend?: number, previous?: RiderPose[], current?: RiderPose[]) {
     const { scene, riders, updateScenery } = this.world
     updateScenery?.(this.time)
-    const slot = this.online?.slot ?? 0
+    const slot = this.online?.slot ?? primaryRiderSlot
     const player = riders[slot]
     const startView = this.phase === 'ready' || this.phase === 'finished'
     // Interpolate between the most recent simulation poses.
@@ -360,7 +364,7 @@ export class Race {
 
   private publish() {
     const { riders, route } = this.world
-    const slot = this.online?.slot ?? 0
+    const slot = this.online?.slot ?? primaryRiderSlot
     const player = riders[slot]
     const waitingForLandscape = this.portrait && isDrivingPhase(this.phase)
     const audiblePhase = waitingForLandscape ? 'paused' : this.phase

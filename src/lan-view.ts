@@ -1,4 +1,4 @@
-import { colors } from './game-config'
+import { defaultTrackId, riderSlots, type TrackId } from './game-config'
 import { minimumPlayers, type Lobby } from './lan-protocol'
 
 export type PairingRole = 'host' | 'guest'
@@ -21,7 +21,7 @@ export type LanView = {
   lobby?: Lobby
   invitation?: string
   status?: string
-  track: number
+  track: TrackId
   starting: boolean
 }
 
@@ -30,7 +30,7 @@ export const initialLanView: LanView = {
   supported: true,
   pairing: { phase: 'menu' },
   pairingRevision: 0,
-  track: 0,
+  track: defaultTrackId,
   starting: false,
 }
 
@@ -40,6 +40,6 @@ export function canStartLanRace(lobby?: Lobby) {
 }
 
 export function canInviteLanRider({ lobby, pairing }: LanView) {
-  return pairing.phase === 'lobby' && !!lobby && lobby.slot === lobby.host && lobby.players.length < colors.length &&
+  return pairing.phase === 'lobby' && !!lobby && lobby.slot === lobby.host && lobby.players.length < riderSlots.length &&
     (lobby.phase === 'ready' || lobby.phase === 'finished')
 }

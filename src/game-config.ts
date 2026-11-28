@@ -5,8 +5,15 @@ export function isDrivingPhase(phase: RacePhase) {
 }
 
 export const laps = 3
-export const colors = ['#67d8ff', '#ff547f', '#ffd264', '#ad8bff']
 export const maxSpeed = 76
+
+export const primaryRiderSlot = 0
+export const riderSlots = [
+  { distance: -9.6, lateral: 1.35, color: '#67d8ff' },
+  { distance: -3, lateral: -2.45, color: '#ff547f' },
+  { distance: -6.9, lateral: 3.25, color: '#ffd264' },
+  { distance: -12, lateral: -1.9, color: '#ad8bff' },
+] as const
 
 export const tracks = [
   {
@@ -26,3 +33,10 @@ export const tracks = [
 ] as const
 
 export type Track = (typeof tracks)[number]
+export type TrackId = Track['id']
+export const defaultTrackId: TrackId = 'city'
+export const tracksById = Object.fromEntries(tracks.map(track => [track.id, track])) as Readonly<Record<TrackId, Track>>
+
+export function isTrackId(value: string): value is TrackId {
+  return Object.hasOwn(tracksById, value)
+}

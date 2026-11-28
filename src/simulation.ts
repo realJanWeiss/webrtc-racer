@@ -1,10 +1,9 @@
 import { MathUtils } from 'three'
-import { laps } from './game-config.ts'
+import { laps, riderSlots } from './game-config.ts'
 import { createHandling, drive, riderContact, routeGap } from './physics.ts'
 import type { Controls } from './physics.ts'
 import { getRouteDistance, type Route } from './route.ts'
 
-const grid = [[-9.6, 1.35], [-3, -2.45], [-6.9, 3.25], [-12, -1.9]]
 const botSpeeds = [65, 61.5, 58]
 const botLanes = [-2.85, 2.6, -0.36]
 export const idleControls: Controls = { steering: 0, gas: false, brake: false }
@@ -33,7 +32,7 @@ type Step = {
 }
 
 export function gridPoses(): RiderPose[] {
-  return grid.map(([distance, lateral]) => ({
+  return riderSlots.map(({ distance, lateral }) => ({
     distance, lateral, speed: 0, lean: 0, pitch: 0, heading: 0, travelHeading: 0,
     wheelAngle: 0, scraping: false, finish: null, active: true,
   }))
@@ -53,7 +52,7 @@ export function racePosition(riders: readonly RiderPose[], slot: number) {
 export class Simulation {
   readonly riders = gridPoses()
   time = 0
-  private readonly handling = grid.map(() => createHandling())
+  private readonly handling = riderSlots.map(() => createHandling())
   private readonly contacts = new Set<number>()
   private readonly humans: Set<number>
   private readonly route: Route
@@ -143,7 +142,7 @@ export class Simulation {
         if (otherSlot === slot || !other.active) continue
         const otherIsHuman = this.humans.has(otherSlot)
         if (otherIsHuman && (otherSlot < slot || previous[otherSlot].finish !== null)) continue
-        const key = Math.min(slot, otherSlot) * grid.length + Math.max(slot, otherSlot)
+        const key = Math.min(slot, otherSlot) * riders.length + Math.max(slot, otherSlot)
         const inContact = this.contacts.has(key)
         const before = { speed: rider.speed, distance: rider.distance, lateral: rider.lateral }
         const contact = riderContact(rider, handling, other, route.length, inContact)
