@@ -4,7 +4,8 @@ import { addAlpineScenery } from './alpine-scenery'
 import { createCityKaiju } from './city-kaiju'
 import { addCityScenery } from './city-scenery'
 import { createRoute, roadHalf, startLine } from './route'
-import type { Route, Track } from './route'
+import type { Track } from './game-config'
+import type { Route } from './route'
 import { box, canvasTexture, glow, ribbon, seededRandom, standard } from './scenery'
 
 function asphalt(city: boolean) {

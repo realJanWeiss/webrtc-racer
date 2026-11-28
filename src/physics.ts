@@ -1,9 +1,9 @@
 import { MathUtils } from 'three'
+import { maxSpeed } from './game-config.ts'
 import { roadHalf } from './route.ts'
 import type { Route } from './route.ts'
 
 const { clamp, damp, euclideanModulo, lerp, smoothstep } = MathUtils
-export const maxSpeed = 76
 export const physicsStep = 1 / 120
 const headingLimit = 1.28
 const wall = roadHalf + 0.33

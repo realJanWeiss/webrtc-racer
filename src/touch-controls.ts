@@ -8,7 +8,9 @@ export function bindTouchControls(
   pedals: HTMLElement,
   canDrive: () => boolean,
   onChange: (controls: Controls) => void,
+  signal: AbortSignal,
 ) {
+  const listenerOptions = { signal }
   const pedalButtons = [...pedals.querySelectorAll<HTMLButtonElement>('button[data-key]')]
   const pedalPointers = new Map<number, string | undefined>()
   let steeringPointer: number | undefined
@@ -48,16 +50,16 @@ export function bindTouchControls(
     steeringPointer = event.pointerId
     stick.classList.add('held')
     moveSteering(event.clientX)
-  })
+  }, listenerOptions)
   stick.addEventListener('pointermove', event => {
     if (event.pointerId === steeringPointer) moveSteering(event.clientX)
-  })
+  }, listenerOptions)
   for (const type of releaseEvents) {
     stick.addEventListener(type, event => {
       if (event.pointerId !== steeringPointer) return
       resetSteering()
       publish()
-    })
+    }, listenerOptions)
   }
 
   pedals.addEventListener('pointerdown', event => {
@@ -68,7 +70,7 @@ export function bindTouchControls(
     pedals.setPointerCapture(event.pointerId)
     pedalPointers.set(event.pointerId, button.dataset.key)
     publish()
-  })
+  }, listenerOptions)
   pedals.addEventListener('pointermove', event => {
     if (!pedalPointers.has(event.pointerId)) return
     const button = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>('[data-key]')
@@ -76,14 +78,14 @@ export function bindTouchControls(
     if (key === pedalPointers.get(event.pointerId)) return
     pedalPointers.set(event.pointerId, key)
     publish()
-  })
+  }, listenerOptions)
   for (const type of releaseEvents) {
     pedals.addEventListener(type, event => {
       if (pedalPointers.delete(event.pointerId)) publish()
-    })
+    }, listenerOptions)
   }
-  stick.addEventListener('contextmenu', event => event.preventDefault())
-  pedals.addEventListener('contextmenu', event => event.preventDefault())
+  stick.addEventListener('contextmenu', event => event.preventDefault(), listenerOptions)
+  pedals.addEventListener('contextmenu', event => event.preventDefault(), listenerOptions)
 
   return function reset() {
     resetSteering()

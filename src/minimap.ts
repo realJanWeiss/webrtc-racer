@@ -1,6 +1,6 @@
 import type { RaceState } from './race'
 import { getRouteDistance, type Route } from './route'
-import { colors } from './simulation'
+import { colors } from './game-config'
 
 function layoutRoute(route: Route, width: number, height: number) {
   const xs = route.points.map(point => point.x)

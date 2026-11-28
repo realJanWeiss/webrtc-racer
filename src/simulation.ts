@@ -1,16 +1,9 @@
 import { MathUtils } from 'three'
+import { laps } from './game-config.ts'
 import { createHandling, drive, riderContact, routeGap } from './physics.ts'
 import type { Controls } from './physics.ts'
 import { getRouteDistance, type Route } from './route.ts'
 
-export type RacePhase = 'ready' | 'countdown' | 'racing' | 'paused' | 'finished'
-
-export function isDrivingPhase(phase: RacePhase) {
-  return phase === 'countdown' || phase === 'racing'
-}
-
-export const laps = 3
-export const colors = ['#67d8ff', '#ff547f', '#ffd264', '#ad8bff']
 const grid = [[-9.6, 1.35], [-3, -2.45], [-6.9, 3.25], [-12, -1.9]]
 const botSpeeds = [65, 61.5, 58]
 const botLanes = [-2.85, 2.6, -0.36]

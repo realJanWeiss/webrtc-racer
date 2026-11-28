@@ -1,10 +1,9 @@
 import { LanPairing } from './lan-pairing'
 import { invitePrefix } from './lan-peer'
-import { minimumPlayers, type Lobby, type ServerMessage, type Snapshot } from './lan-protocol'
+import type { ServerMessage, Snapshot } from './lan-protocol'
+import { canInviteLanRider, canStartLanRace, initialLanView, type LanView } from './lan-view'
 import type { Controls } from './physics'
 import type { RaceDisplay } from './race-display'
-import { colors } from './simulation'
-import { element } from './ui'
 
 type RaceEvents = {
   prepareLobby: () => number | undefined
@@ -16,65 +15,36 @@ type RaceEvents = {
 }
 
 export class LanSession {
-  readonly dialog = element<HTMLDialogElement>('lan-dialog')
-
-  private readonly status = element('lan-status')
-  private readonly roster = element('lan-roster')
-  private readonly track = element<HTMLSelectElement>('lan-track')
-  private readonly trackLabel = element('lan-track-label')
-  private readonly startButton = element<HTMLButtonElement>('lan-start')
+  private readonly dialog: HTMLDialogElement
   private readonly display: RaceDisplay
   private readonly events: RaceEvents
-  private readonly pairing: LanPairing
-  private lobby?: Lobby
-  private invitation?: string
+  private readonly onView: (view: LanView) => void
+  private readonly timer: number
+  readonly pairing: LanPairing
+  private view = initialLanView
   private raceId?: number
   private guestFullscreenPending = false
+  private startRequest?: symbol
+  private disposed = false
 
-  constructor(stage: HTMLElement, display: RaceDisplay, events: RaceEvents) {
+  constructor(dialog: HTMLDialogElement, display: RaceDisplay, events: RaceEvents, onView: (view: LanView) => void) {
+    this.dialog = dialog
     this.display = display
     this.events = events
-    this.pairing = new LanPairing(message => this.receive(message), reason => {
-      this.leave()
-      this.open()
-      this.status.textContent = reason
+    this.onView = onView
+    this.pairing = new LanPairing({
+      receive: message => this.receive(message),
+      change: pairing => this.update({ pairing, pairingRevision: this.view.pairingRevision + 1 }),
+      lost: status => {
+        void this.leave()
+        this.open(status)
+      },
     })
-
-    element('lan').addEventListener('click', () => {
-      this.events.unlockAudio()
-      this.open()
-    })
-    element('pair-join').addEventListener('click', async () => {
-      this.events.unlockAudio()
-      await this.enterGuestFullscreen()
-      if (!this.invitation) return
-      void this.pairing.join(this.invitation)
-      this.invitation = undefined
-    })
-    this.startButton.addEventListener('click', () => void this.start())
-    element('lan-leave').addEventListener('click', () => this.leave())
-    element('lan-exit').addEventListener('click', () => this.leave())
-    element('lan-fullscreen').addEventListener('click', () => {
-      void this.display.enter()
-      this.display.focus()
-    })
-    this.dialog.addEventListener('cancel', event => {
-      event.preventDefault()
-      this.leave()
-    })
-    window.addEventListener('pagehide', () => this.leave())
-    window.setInterval(() => {
+    this.timer = window.setInterval(() => {
       if (!this.inRace) return
       const controls = this.events.readControls()
       if (controls) this.pairing.send({ type: 'input', controls })
     }, 33)
-
-    // Retry on the next local gesture if the guest has left fullscreen since joining.
-    stage.addEventListener('pointerup', () => {
-      if (!this.guestFullscreenPending) return
-      this.guestFullscreenPending = false
-      void this.display.enter()
-    })
   }
 
   get inRace() {
@@ -86,34 +56,62 @@ export class LanSession {
   }
 
   private get isGuest() {
-    return this.lobby?.slot !== this.lobby?.host
+    const { lobby } = this.view
+    return !!lobby && lobby.slot !== lobby.host
+  }
+
+  open(status?: string) {
+    const track = this.events.prepareLobby()
+    if (track === undefined) return false
+    const supported = window.isSecureContext && typeof RTCPeerConnection !== 'undefined' &&
+      typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined'
+    this.update({ open: true, track, supported, status })
+    if (!this.dialog.open) this.dialog.showModal()
+    return supported
+  }
+
+  openFromButton() {
+    this.events.unlockAudio()
+    this.open()
   }
 
   openInvitation() {
     if (!location.hash.startsWith(invitePrefix) || !this.open()) return
     const invitation = location.href
     history.replaceState(history.state, '', location.pathname + location.search)
-    if (this.display.touch.matches) {
-      this.invitation = invitation
-      element('pair-host').hidden = true
-      this.status.textContent = 'Tippe auf „Spiel beitreten“, um die Einladung anzunehmen.'
-    } else {
-      void this.pairing.join(invitation)
-    }
+    if (this.display.touch.matches) this.update({ invitation })
+    else void this.pairing.join(invitation)
+  }
+
+  async joinFromButton() {
+    this.events.unlockAudio()
+    this.pairing.guestEntry()
+    await this.enterGuestFullscreen()
+    const { invitation } = this.view
+    if (!invitation || !this.dialog.open) return
+    this.update({ invitation: undefined })
+    void this.pairing.join(invitation)
+  }
+
+  inviteRider() {
+    if (canInviteLanRider(this.view)) void this.pairing.invite()
+  }
+
+  chooseTrack(track: number) {
+    this.update({ track })
   }
 
   returnToLobby() {
-    this.refreshLobby()
+    this.update({ open: true })
     if (this.isGuest) void this.enterGuestFullscreen()
-    this.dialog.showModal()
+    if (!this.dialog.open) this.dialog.showModal()
   }
 
   leave() {
-    this.invitation = undefined
-    element('pair-host').hidden = false
     this.guestFullscreenPending = false
+    this.startRequest = undefined
     this.pairing.close()
-    this.lobby = undefined
+    this.update({ open: false, lobby: undefined, invitation: undefined, starting: false, status: undefined })
     this.dialog.close()
     if (this.inRace) {
       this.raceId = undefined
@@ -122,27 +120,31 @@ export class LanSession {
     return this.display.exit()
   }
 
-  private open() {
-    const selectedTrack = this.events.prepareLobby()
-    if (selectedTrack === undefined) return false
-    this.track.value = String(selectedTrack)
-    this.startButton.hidden = this.roster.hidden = this.trackLabel.hidden = true
-    this.status.textContent = 'Spielt mit 2–4 Fahrern im selben WLAN oder LAN.'
-    if (!this.dialog.open) this.dialog.showModal()
-    const supported = window.isSecureContext && typeof RTCPeerConnection !== 'undefined' &&
-      typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined'
-    element('lan-pairing').hidden = !supported
-    if (!supported) this.status.textContent = 'Öffne das Spiel über HTTPS oder localhost in einem Browser mit WebRTC-Unterstützung.'
-    return supported
+  async start() {
+    if (this.startRequest || !canStartLanRace(this.view.lobby)) return
+    const request = this.startRequest = Symbol()
+    this.update({ starting: true })
+    await this.display.enter()
+    if (this.startRequest !== request) return
+    if (this.dialog.open && canStartLanRace(this.view.lobby)) {
+      this.pairing.send({ type: 'start', track: this.view.track })
+    }
+    this.startRequest = undefined
+    this.update({ starting: false })
   }
 
-  private async start() {
-    if (!this.lobby || this.startButton.disabled) return
-    this.startButton.disabled = true
-    await this.display.enter()
-    if (this.lobby && this.dialog.open) {
-      this.pairing.send({ type: 'start', track: Number(this.track.value) })
-    }
+  retryGuestFullscreen() {
+    if (!this.guestFullscreenPending) return
+    this.guestFullscreenPending = false
+    void this.display.enter()
+  }
+
+  dispose() {
+    this.disposed = true
+    this.startRequest = undefined
+    window.clearInterval(this.timer)
+    this.pairing.close()
+    this.dialog.close()
   }
 
   private enterGuestFullscreen() {
@@ -157,43 +159,27 @@ export class LanSession {
 
   private receive(message: ServerMessage) {
     if (message.type === 'lobby') {
-      this.lobby = message
-      this.refreshLobby()
+      this.update({ lobby: message, status: undefined })
       return
     }
-    if (!this.lobby || (this.raceId !== undefined && message.race < this.raceId)) return
+    const { lobby } = this.view
+    if (!lobby || (this.raceId !== undefined && message.race < this.raceId)) return
 
     const starting = this.raceId !== message.race
     if (starting) {
       this.guestFullscreenPending = this.display.touch.matches && this.isGuest && !document.fullscreenElement
       this.raceId = message.race
+      this.update({ open: false, starting: false })
       this.events.startRace(message.track)
       this.dialog.close()
     }
-    this.events.applySnapshot(message, this.lobby.slot)
+    this.events.applySnapshot(message, lobby.slot)
     if (starting) this.display.focus()
   }
 
-  private refreshLobby() {
-    if (!this.lobby) return
-    this.pairing.lobby(this.lobby)
-    const { host, slot: ownSlot, players, phase } = this.lobby
-    const isHost = ownSlot === host
-    const canStart = phase === 'ready' || phase === 'finished'
-    const enoughPlayers = players.length >= minimumPlayers
-    this.roster.hidden = false
-    this.roster.replaceChildren(...players.map(slot => {
-      const rider = document.createElement('li')
-      rider.style.setProperty('--rider-color', colors[slot])
-      const role = slot === host ? 'Gastgeber' : `Fahrer ${slot + 1}`
-      rider.textContent = slot === ownSlot ? `${role} (du)` : role
-      return rider
-    }))
-    this.trackLabel.hidden = this.startButton.hidden = !canStart || !isHost || !enoughPlayers
-    this.startButton.disabled = !enoughPlayers
-    const message = !canStart ? 'Das Rennen läuft noch.'
-      : !enoughPlayers ? 'Lade jemanden ein, um zu starten.'
-      : isHost ? 'Wähle die Strecke und starte das Rennen.' : 'Du bist verbunden. Der Gastgeber startet das Rennen.'
-    this.status.textContent = `${players.length} von ${colors.length} Fahrerplätzen belegt. ${message}`
+  private update(patch: Partial<LanView>) {
+    if (this.disposed) return
+    this.view = { ...this.view, ...patch }
+    this.onView(this.view)
   }
 }

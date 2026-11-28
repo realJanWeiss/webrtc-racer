@@ -370,7 +370,6 @@ dialog dd { margin: 0; }
 .role-choice::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 24px; }
 .pair-step { margin: 0 0 6px; color: var(--accent); font-size: 12px; font-weight: 700; }
 .pair-step:empty { display: none; }
-#lan-dialog:has(#pair-panel:not([hidden])) :is(#lan-status, #lan-roster, #lan-track-label, #lan-start, #pair-invite) { display: none; }
 #pair-scan { width: 100%; }
 #pair-alternative { padding-block: 10px; font-size: 14px; }
 #pair-alternative summary { cursor: pointer; color: var(--muted); }

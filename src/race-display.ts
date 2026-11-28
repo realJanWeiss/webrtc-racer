@@ -11,15 +11,12 @@ export class RaceDisplay {
   private readonly canLockLandscape = this.touch.matches && typeof this.orientation?.lock === 'function'
   private landscapeRequested = false
 
-  constructor(stage: HTMLElement, rotateFullscreen: HTMLButtonElement, onExitFullscreen: () => void) {
+  constructor(stage: HTMLElement) {
     this.stage = stage
-    rotateFullscreen.hidden = !this.canLockLandscape || !document.fullscreenEnabled
-    rotateFullscreen.addEventListener('click', () => void this.enter())
-    document.addEventListener('fullscreenchange', () => {
-      const fullscreen = document.fullscreenElement
-      rotateFullscreen.hidden = !!fullscreen || !this.canLockLandscape || !document.fullscreenEnabled
-      if (!fullscreen) onExitFullscreen()
-    })
+  }
+
+  get canRotateFullscreen() {
+    return !document.fullscreenElement && this.canLockLandscape && document.fullscreenEnabled
   }
 
   async enter(target = this.stage, onEnter?: () => void) {

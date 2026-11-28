@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { createBike } from './bike'
 import { RaceAudio } from './race-audio'
-import { curbGripLoss, maxSpeed, physicsStep, type Controls } from './physics'
+import { colors, isDrivingPhase, laps, maxSpeed, tracks, type RacePhase } from './game-config'
+import { curbGripLoss, physicsStep, type Controls } from './physics'
 import { createWorld } from './tracks'
-import { getRouteDistance, tracks } from './route'
+import { getRouteDistance } from './route'
 import type { Route } from './route'
-import { colors, gridPoses, idleControls, isDrivingPhase, laps, racePosition, Simulation } from './simulation'
-import type { RacePhase, RiderPose } from './simulation'
+import { gridPoses, idleControls, racePosition, Simulation, type RiderPose } from './simulation'
 import { snapshotInterval } from './lan-protocol'
 import type { Snapshot } from './lan-protocol'
 
@@ -24,13 +24,14 @@ export type RaceState = {
   position: number
   time: number
   count: string
-  riders: Rider[]
+  riders: readonly RiderPose[]
   slot: number
   route: Route
 }
 
 export class Race {
   private readonly renderer: T.WebGLRenderer
+  private readonly resizeObserver: ResizeObserver
   private readonly keys = new Set<string>()
   private touchControls = idleControls
   private readonly audio = new RaceAudio()
@@ -70,7 +71,8 @@ export class Race {
     })
     this.world = this.worlds[0]
     this.select(0)
-    new ResizeObserver(() => this.resize()).observe(canvas)
+    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver.observe(canvas)
   }
 
   start(portrait: boolean) {
@@ -256,6 +258,13 @@ export class Race {
       }
       this.render(dt)
     })
+  }
+
+  dispose() {
+    this.renderer.setAnimationLoop(null)
+    this.resizeObserver.disconnect()
+    this.audio.dispose()
+    this.renderer.dispose()
   }
 
   private resize() {

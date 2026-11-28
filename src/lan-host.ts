@@ -2,8 +2,9 @@ import { minimumPlayers, snapshotInterval } from './lan-protocol.ts'
 import type { ClientMessage, Lobby, ServerMessage, Snapshot } from './lan-protocol.ts'
 import { physicsStep } from './physics.ts'
 import type { Controls } from './physics.ts'
-import { createRoute, tracks } from './route.ts'
-import { colors, isDrivingPhase, Simulation } from './simulation.ts'
+import { createRoute } from './route.ts'
+import { colors, isDrivingPhase, tracks } from './game-config.ts'
+import { Simulation } from './simulation.ts'
 import type { Impact } from './simulation.ts'
 
 type Rider = { send: (message: ServerMessage) => void; inputAt: number }

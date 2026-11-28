@@ -1,5 +1,6 @@
 import type { Controls } from './physics.ts'
-import type { Impact, RacePhase, RiderPose } from './simulation.ts'
+import type { RacePhase } from './game-config.ts'
+import type { Impact, RiderPose } from './simulation.ts'
 
 export const snapshotInterval = 50
 export const minimumPlayers = 2

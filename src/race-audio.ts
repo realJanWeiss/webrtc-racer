@@ -1,4 +1,4 @@
-import type { RacePhase } from './simulation'
+import type { RacePhase } from './game-config'
 
 type RaceSound = {
   phase: RacePhase
@@ -99,6 +99,11 @@ export class RaceAudio {
     } catch {
       // The race can still run in browsers without Web Audio.
     }
+  }
+
+  dispose() {
+    void this.audio?.context.close().catch(() => {})
+    this.audio = undefined
   }
 
   update({ phase, count, lap, finalLap, won, speedRatio, throttle, braking, onCurb, scraping }: RaceSound) {
