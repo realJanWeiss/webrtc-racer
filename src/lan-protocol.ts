@@ -1,5 +1,5 @@
 import type { Controls } from './physics.ts'
-import type { Impact, RiderPose } from './simulation.ts'
+import type { Impact, RacePhase, RiderPose } from './simulation.ts'
 
 export const snapshotInterval = 50
 export const minimumPlayers = 2
@@ -13,7 +13,7 @@ export type Lobby = {
   slot: number
   host: number
   players: number[]
-  phase: 'ready' | 'countdown' | 'racing' | 'finished'
+  phase: Exclude<RacePhase, 'paused'>
 }
 
 export type Snapshot = {

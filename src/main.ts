@@ -3,8 +3,10 @@ import { Race } from './race'
 import type { RaceState } from './race'
 import { minimumPlayers } from './lan-protocol'
 import type { ClientMessage, Lobby, ServerMessage } from './lan-protocol'
-import { tracks } from './route'
-import { colors, getRouteDistance, idleControls, laps } from './simulation'
+import { getRouteDistance, tracks } from './route'
+import { colors, idleControls, isDrivingPhase, laps } from './simulation'
+
+const digits = (number: number, length = 2) => String(number).padStart(length, '0')
 
 const icons = {
   keyboard: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/></svg>',
@@ -35,8 +37,8 @@ app.innerHTML = `
       <div class="screen-shade"></div>
       <div class="hud">
         <div class="race-stats">
-          <div class="stat"><span>POSITION</span><div><strong id="position">03</strong><small id="rider-count"> / 04</small></div></div>
-          <div class="stat"><span>RUNDE</span><div><strong id="lap">01</strong><small> / 03</small></div></div>
+          <div class="stat"><span>POSITION</span><div><strong id="position">03</strong><small id="rider-count"> / ${digits(colors.length)}</small></div></div>
+          <div class="stat"><span>RUNDE</span><div><strong id="lap">01</strong><small> / ${digits(laps)}</small></div></div>
         </div>
         <div class="map-box">
           <canvas id="map" width="222" height="144" aria-label="Streckenkarte"></canvas>
@@ -46,7 +48,7 @@ app.innerHTML = `
       <div class="intro">
         <div class="track-type"><span></span><span id="track-type"></span></div>
         <h1 id="track-name"></h1>
-        <div class="race-meta"><span>${icons.flag} ${laps} Runden</span><span>${icons.riders} 3 Gegner</span></div>
+        <div class="race-meta"><span>${icons.flag} ${laps} Runden</span><span>${icons.riders} ${colors.length - 1} Gegner</span></div>
         <div class="race-actions">
           <button class="primary-button" type="button" id="start">${icons.play} Einzelrennen</button>
           <button class="outline-button" type="button" id="lan">${icons.riders} LAN-Multiplayer</button>
@@ -176,8 +178,6 @@ let mapShape: Path2D
 let mapRoute: RaceState['route'] | undefined
 let project: (x: number, z: number) => [number, number]
 
-const digits = (number: number, length = 2) => String(number).padStart(length, '0')
-
 function formatTime(seconds: number) {
   const ms = Math.floor(seconds * 1000)
   return `${digits(Math.floor(ms / 60000))}:${digits(Math.floor(ms / 1000) % 60)}.${digits(ms % 1000, 3)}`
@@ -229,7 +229,7 @@ function renderState(state: RaceState) {
   const previous = phase
   phase = state.phase
   const online = onlineRace !== undefined
-  const active = phase === 'racing' || phase === 'countdown'
+  const active = isDrivingPhase(phase)
   const riderCount = state.riders.filter(rider => rider.active).length
   pauseButton.hidden = online || !active
   lanExit.hidden = !online || !active
@@ -240,10 +240,10 @@ function renderState(state: RaceState) {
     rotationPrompt.hidden = !state.waitingForLandscape
     stage.toggleAttribute('data-rotate', state.waitingForLandscape)
     if (state.waitingForLandscape) resetTouchControls()
-    else if (phase === 'countdown' || phase === 'racing') focusStage()
+    else if (active) focusStage()
   }
   if (stage.dataset.phase !== phase) {
-    if (phase !== 'countdown' && phase !== 'racing') resetTouchControls()
+    if (!active) resetTouchControls()
     stage.dataset.phase = phase
     overlay.hidden = phase !== 'paused' && phase !== 'finished'
     if (phase === 'paused' || phase === 'finished') {
@@ -350,8 +350,7 @@ function joinLan() {
       const starting = onlineRace !== message.race
       if (starting) {
         onlineRace = message.race
-        race.blur()
-        resetTouchControls()
+        blurRace()
         showTrack(message.track)
         lanDialog.close()
       }
@@ -440,7 +439,7 @@ lanDialog.addEventListener('cancel', event => {
   leaveLan()
 })
 window.setInterval(() => {
-  if (onlineRace === undefined || !race || (phase !== 'countdown' && phase !== 'racing')) return
+  if (onlineRace === undefined || !race || !isDrivingPhase(phase)) return
   const controls = dialog.open || document.hidden || !document.hasFocus() ? idleControls : race.controls()
   sendLan({ type: 'input', controls })
 }, 33)
@@ -465,7 +464,7 @@ element('return').addEventListener('click', async () => {
 })
 element('help').addEventListener('click', () => {
   dialog.showModal()
-  race?.blur()
+  blurRace()
 })
 element('close-help').addEventListener('click', () => dialog.close())
 dialog.addEventListener('close', () => {
@@ -475,27 +474,27 @@ dialog.addEventListener('close', () => {
 const keys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 window.addEventListener('keydown', event => {
   if (dialog.open || lanDialog.open || !rotationPrompt.hidden) return
-  if (onlineRace === undefined && event.key === 'Escape' && !event.repeat && ['countdown', 'racing', 'paused'].includes(phase)) {
+  if (onlineRace === undefined && event.key === 'Escape' && !event.repeat && (isDrivingPhase(phase) || phase === 'paused')) {
     event.preventDefault()
     race?.togglePause()
     if (phase !== 'paused') focusStage()
   }
-  if (!keys.has(event.key) || !['countdown', 'racing'].includes(phase)) return
+  if (!keys.has(event.key) || !isDrivingPhase(phase)) return
   event.preventDefault()
   race?.input.add(event.key)
 })
 window.addEventListener('keyup', event => race?.input.delete(event.key))
-window.addEventListener('blur', () => race?.blur())
+window.addEventListener('blur', blurRace)
 stage.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement !== stage) race?.blur()
+  if (document.fullscreenElement !== stage) blurRace()
   else if (lanDialog.open && (!lobby || lanStart.disabled)) exitRaceFullscreen()
 })
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) race?.blur()
+  if (document.hidden) blurRace()
 })
 
 function canStartTouch(event: PointerEvent) {
-  return event.button === 0 && !dialog.open && rotationPrompt.hidden && (phase === 'countdown' || phase === 'racing')
+  return event.button === 0 && !dialog.open && rotationPrompt.hidden && isDrivingPhase(phase)
 }
 
 function moveSteering(clientX: number) {
@@ -513,6 +512,11 @@ function resetSteering() {
   if (race) race.touchSteering = 0
   steeringStick.classList.remove('held')
   steeringStick.style.removeProperty('--stick-offset')
+}
+
+function blurRace() {
+  resetTouchControls()
+  race?.blur()
 }
 
 function resetTouchControls() {

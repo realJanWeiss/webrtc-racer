@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 import { createCityKaiju, kaijuPatrol } from './city-kaiju'
-import { createRoute, roadHalf } from './route'
+import { createRoute, roadHalf, startLine } from './route'
 import type { Route, Track } from './route'
 
 const standard = (color: T.ColorRepresentation, roughness = 0.85) => new T.MeshStandardMaterial({ color, roughness })
@@ -483,7 +483,7 @@ function countryside(scene: T.Scene, route: Route, rng: () => number) {
 }
 
 function gantry(scene: T.Scene, track: Track, route: Route) {
-  const { point, yaw } = route.frame(19)
+  const { point, yaw } = route.frame(startLine)
   const gate = new T.Group()
   gate.position.copy(point)
   gate.rotation.y = yaw
@@ -560,10 +560,11 @@ export function createWorld(track: Track) {
   }
   for (let d = 1; d < route.length - 5; d += 11) ribbon(scene, route, white, -0.08, 0.08, 0.02, d, d + 5)
   for (let row = 0; row < 2; row++) {
+    const rowEnd = startLine + row * 0.6
     for (let x = 0; x < 18; x++) {
       if ((x + row) % 2) continue
       const left = -roadHalf + x * roadHalf / 9
-      ribbon(scene, route, line, left, left + roadHalf / 9, 0.026, 18.4 + row * 0.6, 19 + row * 0.6)
+      ribbon(scene, route, line, left, left + roadHalf / 9, 0.026, rowEnd - 0.6, rowEnd)
     }
   }
   gantry(scene, track, route)

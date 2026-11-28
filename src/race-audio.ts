@@ -1,6 +1,7 @@
-type Phase = 'ready' | 'countdown' | 'racing' | 'paused' | 'finished'
+import type { RacePhase } from './simulation'
+
 type RaceSound = {
-  phase: Phase
+  phase: RacePhase
   count: string
   lap: number
   finalLap: boolean
@@ -85,7 +86,7 @@ function createAudio() {
 
 export class RaceAudio {
   private audio?: ReturnType<typeof createAudio>
-  private phase: Phase = 'ready'
+  private phase: RacePhase = 'ready'
   private count = ''
   private lap = 1
   private gear = 0

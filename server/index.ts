@@ -8,7 +8,7 @@ import type { Lobby, ServerMessage, Snapshot } from '../src/lan-protocol.ts'
 import { physicsStep } from '../src/physics.ts'
 import type { Controls } from '../src/physics.ts'
 import { createRoute, tracks } from '../src/route.ts'
-import { colors, Simulation } from '../src/simulation.ts'
+import { colors, isDrivingPhase, Simulation } from '../src/simulation.ts'
 import type { Impact } from '../src/simulation.ts'
 
 const dev = process.argv.includes('--dev')
@@ -108,7 +108,7 @@ function finishIfDone() {
 
 sockets.on('connection', socket => {
   socket.on('error', () => socket.terminate())
-  if (phase === 'countdown' || phase === 'racing' || players.size >= colors.length) {
+  if (isDrivingPhase(phase) || players.size >= colors.length) {
     send(socket, { type: 'error', message: 'Das Rennen läuft bereits oder alle Fahrerplätze sind belegt.' })
     socket.close(1008)
     return
@@ -144,7 +144,7 @@ sockets.on('connection', socket => {
       snapshotAt = previous
       sendLobby()
       sendSnapshot()
-    } else if (message?.type === 'input' && (phase === 'countdown' || phase === 'racing')) {
+    } else if (message?.type === 'input' && isDrivingPhase(phase)) {
       const { steering, gas, brake } = message.controls ?? {}
       if (!Number.isFinite(steering) || typeof gas !== 'boolean' || typeof brake !== 'boolean') return
       inputs.set(slot, { steering: Math.max(-1, Math.min(1, steering)), gas, brake })
@@ -159,7 +159,7 @@ sockets.on('connection', socket => {
       simulation = undefined
       return
     }
-    if (phase === 'countdown' || phase === 'racing') simulation?.abandon(slot)
+    if (isDrivingPhase(phase)) simulation?.abandon(slot)
     finishIfDone()
     sendLobby()
   })
@@ -172,7 +172,7 @@ setInterval(() => {
   const now = performance.now()
   accumulator += Math.min((now - previous) / 1000, 0.1)
   previous = now
-  if (!simulation || (phase !== 'countdown' && phase !== 'racing')) {
+  if (!simulation || !isDrivingPhase(phase)) {
     accumulator = 0
     return
   }
@@ -192,11 +192,11 @@ setInterval(() => {
     }
   }
   finishIfDone()
-  if (now - snapshotAt >= snapshotInterval && (phase === 'countdown' || phase === 'racing')) {
+  if (now - snapshotAt >= snapshotInterval && isDrivingPhase(phase)) {
     snapshotAt = now - (now - snapshotAt) % snapshotInterval
     sendSnapshot()
   }
-}, 1000 / 120)
+}, 1000 * physicsStep)
 
 setInterval(() => {
   for (const [socket, player] of players) {

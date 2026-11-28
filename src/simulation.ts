@@ -1,9 +1,14 @@
 import { MathUtils } from 'three'
 import { createHandling, drive, riderContact, routeGap } from './physics.ts'
 import type { Controls } from './physics.ts'
-import type { Route } from './route.ts'
+import { getRouteDistance, type Route } from './route.ts'
 
-const startLine = 19
+export type RacePhase = 'ready' | 'countdown' | 'racing' | 'paused' | 'finished'
+
+export function isDrivingPhase(phase: RacePhase) {
+  return phase === 'countdown' || phase === 'racing'
+}
+
 export const laps = 3
 export const colors = ['#67d8ff', '#ff547f', '#ffd264', '#ad8bff']
 const grid = [[-9.6, 1.35], [-3, -2.45], [-6.9, 3.25], [-12, -1.9]]
@@ -26,8 +31,6 @@ export type RiderPose = {
 }
 
 export type Impact = { slot: number; kind: 'barrier' | 'rider'; strength: number }
-
-export const getRouteDistance = (distance: number) => distance + startLine
 
 export function gridPoses(): RiderPose[] {
   return grid.map(([distance, lateral]) => ({

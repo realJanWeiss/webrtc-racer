@@ -3,14 +3,13 @@ import { createBike } from './bike'
 import { RaceAudio } from './race-audio'
 import { curbGripLoss, maxSpeed, physicsStep } from './physics'
 import { createWorld } from './tracks'
-import { tracks } from './route'
+import { getRouteDistance, tracks } from './route'
 import type { Route } from './route'
-import { colors, getRouteDistance, gridPoses, idleControls, laps, racePosition, Simulation } from './simulation'
-import type { RiderPose } from './simulation'
+import { colors, gridPoses, idleControls, isDrivingPhase, laps, racePosition, Simulation } from './simulation'
+import type { RacePhase, RiderPose } from './simulation'
 import { snapshotInterval } from './lan-protocol'
 import type { Snapshot } from './lan-protocol'
 
-type Phase = 'ready' | 'countdown' | 'racing' | 'paused' | 'finished'
 type Rider = RiderPose & {
   bike: ReturnType<typeof createBike>
   previousPose: RiderPose
@@ -18,7 +17,7 @@ type Rider = RiderPose & {
 type World = ReturnType<typeof createWorld> & { riders: Rider[] }
 
 export type RaceState = {
-  phase: Phase
+  phase: RacePhase
   waitingForLandscape: boolean
   speed: number
   lap: number
@@ -31,7 +30,7 @@ export type RaceState = {
 }
 
 export class Race {
-  readonly renderer: T.WebGLRenderer
+  private readonly renderer: T.WebGLRenderer
   readonly input = new Set<string>()
   readonly touchInput = new Set<string>()
   touchSteering = 0
@@ -39,7 +38,7 @@ export class Race {
   private readonly camera = new T.PerspectiveCamera(49, 1, 0.12, 1200)
   private readonly worlds: World[]
   private world: World
-  private phase: Phase = 'ready'
+  private phase: RacePhase = 'ready'
   private resumePhase: 'countdown' | 'racing' = 'racing'
   private portrait = false
   private time = 0
@@ -92,7 +91,7 @@ export class Race {
   }
 
   controls() {
-    if (this.portrait || (this.phase !== 'countdown' && this.phase !== 'racing')) return idleControls
+    if (this.portrait || !isDrivingPhase(this.phase)) return idleControls
     const keyboardSteering = +this.input.has('ArrowRight') - +this.input.has('ArrowLeft')
     return {
       steering: keyboardSteering || this.touchSteering,
@@ -136,7 +135,7 @@ export class Race {
 
   setPortrait(portrait: boolean) {
     this.portrait = portrait
-    if (this.phase !== 'countdown' && this.phase !== 'racing') return
+    if (!isDrivingPhase(this.phase)) return
     this.previous = undefined
     this.input.clear()
     this.publish()
@@ -156,7 +155,7 @@ export class Race {
     if (this.phase === 'paused') {
       this.audio.unlock()
       this.phase = this.resumePhase
-    } else if (this.phase === 'racing' || this.phase === 'countdown') {
+    } else if (isDrivingPhase(this.phase)) {
       this.resumePhase = this.phase
       this.phase = 'paused'
     }
@@ -167,10 +166,7 @@ export class Race {
 
   blur() {
     this.input.clear()
-    if (this.online) {
-      this.touchInput.clear()
-      this.touchSteering = 0
-    } else if (this.phase === 'racing' || this.phase === 'countdown') this.togglePause()
+    if (!this.online && isDrivingPhase(this.phase)) this.togglePause()
   }
 
   thumbnails() {
@@ -202,7 +198,7 @@ export class Race {
         this.render(dt, this.onlineBlend(now))
         return
       }
-      const active = !this.portrait && (this.phase === 'countdown' || this.phase === 'racing')
+      const active = !this.portrait && isDrivingPhase(this.phase)
       if (!active && !this.resetCamera) return
       let raceTime = dt
       if (active && this.phase === 'countdown') {
@@ -268,13 +264,10 @@ export class Race {
 
   private update(dt: number) {
     const { riders } = this.world
+    riders.forEach((rider, i) => Object.assign(rider.previousPose, this.simulation.riders[i]))
     this.localInput.set(0, this.controls())
     this.simulation.step(dt, this.localInput, impact => this.audio.impact(impact.kind, impact.strength))
-    for (const [i, rider] of riders.entries()) {
-      const { bike: _bike, previousPose, ...pose } = rider
-      Object.assign(previousPose, pose)
-      Object.assign(rider, this.simulation.riders[i])
-    }
+    riders.forEach((rider, i) => Object.assign(rider, this.simulation.riders[i]))
     const player = riders[0]
     this.time = player.finish ?? this.simulation.time
     if (player.finish !== null) {
@@ -323,7 +316,7 @@ export class Race {
     const { riders, route } = this.world
     const slot = this.online?.slot ?? 0
     const player = riders[slot]
-    const waitingForLandscape = this.portrait && (this.phase === 'countdown' || this.phase === 'racing')
+    const waitingForLandscape = this.portrait && isDrivingPhase(this.phase)
     const audiblePhase = waitingForLandscape ? 'paused' : this.phase
     const count = audiblePhase === 'countdown' ? String(Math.ceil(this.countdown)) : audiblePhase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
     const braking = this.phase === 'racing' && this.isPressed('ArrowDown')
