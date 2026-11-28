@@ -87,6 +87,7 @@ app.innerHTML = `
         <div class="overlay-panel">
           <h2>Dreh dein Handy</h2>
           <p>Halte dein Gerät im Querformat, um zu fahren.</p>
+          <button class="outline-button" type="button" id="rotate-fullscreen" hidden>Querformat im Vollbild öffnen</button>
         </div>
       </div>
     </section>
@@ -129,7 +130,7 @@ app.innerHTML = `
   </dialog>
   <dialog id="controls-dialog" aria-labelledby="controls-title">
     <div class="dialog-heading"><h2 id="controls-title">Steuerung</h2><button class="outline-button" id="close-help" type="button" aria-label="Schließen">${icons.close}</button></div>
-    <p class="touch-help">Zieh den Joystick mit dem linken Daumen nach links oder rechts. Je weiter du ihn aus der Mitte ziehst, desto stärker lenkst du ein. Halte mit dem rechten Daumen Gas oder Bremse gedrückt. Tippe oben auf die Pausentaste, um das Rennen anzuhalten.</p>
+    <p class="touch-help">Setze den linken Daumen auf das Lenkfeld. Schiebe ihn vom Aufsetzpunkt aus nach links oder rechts. Kleine Bewegungen lenken leicht ein. Lass los, um die Lenkung zu zentrieren. Halte mit dem rechten Daumen Gas oder Bremse gedrückt. Tippe oben auf die Pausentaste, um das Rennen anzuhalten.</p>
     <dl>
       <div><dt>Gas geben</dt><dd><kbd>↑</kbd></dd></div>
       <div><dt>Bremsen</dt><dd><kbd>↓</kbd></dd></div>
@@ -165,10 +166,12 @@ const lanExit = element<HTMLButtonElement>('lan-exit')
 const lanFullscreen = element<HTMLButtonElement>('lan-fullscreen')
 const overlay = element('overlay')
 const rotationPrompt = element('rotate-phone')
+const rotateFullscreen = element<HTMLButtonElement>('rotate-fullscreen')
 const continueButton = element<HTMLButtonElement>('continue')
 const speedBars = [...element('speed-bars').children]
 const steeringStick = element('steering-stick')
-const stickThumb = steeringStick.querySelector<HTMLElement>('.stick-thumb')!
+let steeringOrigin = 0
+const stickTravel = 28
 const pedals = element('pedals')
 const pedalButtons = [...pedals.querySelectorAll<HTMLButtonElement>('button')]
 const pedalPointers = new Map<number, string | undefined>()
@@ -184,6 +187,7 @@ const pairing = new LanPairing(receiveLan, reason => {
   lanStatus.textContent = reason
 })
 let lobby: Lobby | undefined
+let guestFullscreenPending = false
 let onlineRace: number | undefined
 let mapShape: Path2D
 let mapRoute: RaceState['route'] | undefined
@@ -244,6 +248,7 @@ function renderState(state: RaceState) {
   const riderCount = state.riders.filter(rider => rider.active).length
   pauseButton.hidden = online || !active
   lanExit.hidden = !online || !active
+  stage.toggleAttribute('data-lan-driving', online && active)
   lanFullscreen.hidden = lanExit.hidden || !document.fullscreenEnabled
   cards.forEach(card => { card.disabled = online || (phase !== 'ready' && phase !== 'finished') })
   const wasWaitingForLandscape = !rotationPrompt.hidden
@@ -325,7 +330,6 @@ function refreshLobby() {
   lanStart.hidden = !canStart || !isHost || playerCount < minimumPlayers
   element('lan-track-label').hidden = lanStart.hidden
   lanStart.disabled = playerCount < minimumPlayers
-  if (canStart && lanStart.disabled && lanDialog.open) exitRaceFullscreen()
   const message = !canStart ? 'Das Rennen läuft noch.'
     : playerCount < minimumPlayers ? 'Lade jemanden ein, um zu starten.'
     : isHost ? 'Wähle die Strecke und starte das Rennen.' : 'Du bist verbunden. Der Gastgeber startet das Rennen.'
@@ -333,6 +337,7 @@ function refreshLobby() {
 }
 
 function leaveLan() {
+  guestFullscreenPending = false
   pairing.close()
   lobby = undefined
   lanDialog.close()
@@ -367,6 +372,7 @@ function receiveLan(message: ServerMessage) {
   } else if (message.type === 'snapshot' && lobby && race) {
     const starting = onlineRace !== message.race
     if (starting) {
+      guestFullscreenPending = touchDevice.matches && lobby.slot !== lobby.host && !document.fullscreenElement
       onlineRace = message.race
       blurRace()
       showTrack(message.track)
@@ -391,7 +397,7 @@ function enterRaceFullscreen() {
 }
 
 function exitRaceFullscreen() {
-  if (document.fullscreenElement === stage) {
+  if (document.fullscreenElement === stage || document.fullscreenElement === document.documentElement) {
     return document.exitFullscreen().catch(() => {})
   }
 }
@@ -437,6 +443,18 @@ if (location.hash.startsWith(invitePrefix) && openLan()) {
   void pairing.join(invitation)
   window.addEventListener('pointerdown', () => race?.unlockAudio(), { once: true })
 }
+function enterGuestFullscreen() {
+  if (!touchDevice.matches || !document.fullscreenEnabled || document.fullscreenElement) return
+  // Pairing and the race stage are siblings, so keep both in the fullscreen tree.
+  void document.documentElement.requestFullscreen().then(() => {
+    if (lanDialog.open) {
+      lanDialog.close()
+      lanDialog.showModal()
+    }
+  }).catch(() => {})
+}
+
+element('pair-join').addEventListener('click', enterGuestFullscreen)
 window.addEventListener('pagehide', leaveLan)
 lanStart.addEventListener('click', () => {
   if (!lobby || lanStart.disabled) return
@@ -462,6 +480,7 @@ pauseButton.addEventListener('click', () => race?.togglePause())
 continueButton.addEventListener('click', () => {
   if (onlineRace !== undefined) {
     refreshLobby()
+    if (lobby && lobby.slot !== lobby.host) enterGuestFullscreen()
     lanDialog.showModal()
   } else if (phase === 'finished') start()
   else {
@@ -500,9 +519,27 @@ window.addEventListener('keydown', event => {
 })
 window.addEventListener('keyup', event => race?.input.delete(event.key))
 window.addEventListener('blur', blurRace)
-stage.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement !== stage) blurRace()
-  else if (lanDialog.open && (!lobby || lanStart.disabled)) exitRaceFullscreen()
+// Some mobile browsers expose orientation locking only while in native fullscreen.
+const orientation = screen.orientation as (ScreenOrientation & {
+  lock?: (mode: 'landscape') => Promise<void>
+}) | undefined
+const canLockLandscape = touchDevice.matches && typeof orientation?.lock === 'function'
+rotateFullscreen.hidden = !canLockLandscape || !document.fullscreenEnabled
+rotateFullscreen.addEventListener('click', enterRaceFullscreen)
+document.addEventListener('fullscreenchange', () => {
+  const fullscreen = document.fullscreenElement
+  rotateFullscreen.hidden = !!fullscreen || !canLockLandscape || !document.fullscreenEnabled
+  if (!fullscreen) blurRace()
+  else if (canLockLandscape && (fullscreen === stage || fullscreen === document.documentElement)) {
+    void orientation?.lock?.('landscape').catch(() => {})
+  }
+})
+
+// A QR invite can connect and start racing before the guest has touched the page.
+stage.querySelector('.touch-controls')!.addEventListener('pointerup', () => {
+  if (!guestFullscreenPending) return
+  guestFullscreenPending = false
+  enterRaceFullscreen()
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) blurRace()
@@ -513,13 +550,13 @@ function canStartTouch(event: PointerEvent) {
 }
 
 function moveSteering(clientX: number) {
-  const { left, width } = steeringStick.getBoundingClientRect()
-  const travel = (width - stickThumb.offsetWidth) / 2 - 8
-  const axis = Math.max(-1, Math.min(1, (clientX - left - width / 2) / travel))
-  const deadZone = 0.12
-  const strength = Math.max(0, (Math.abs(axis) - deadZone) / (1 - deadZone))
-  if (race) race.touchSteering = Math.sign(axis) * strength
-  steeringStick.style.setProperty('--stick-offset', `${axis * travel}px`)
+  // Keep full lock at the thumb when it slides past the virtual stick's stop.
+  const offset = Math.max(-stickTravel, Math.min(stickTravel, clientX - steeringOrigin))
+  steeringOrigin = clientX - offset
+  const axis = offset / stickTravel
+  const strength = Math.max(0, (Math.abs(axis) * stickTravel - 2) / (stickTravel - 2))
+  if (race) race.touchSteering = Math.sign(axis) * strength * (0.65 + 0.35 * strength)
+  steeringStick.style.setProperty('--stick-offset', `${axis * stickTravel}px`)
 }
 
 function resetSteering() {
@@ -544,6 +581,7 @@ steeringStick.addEventListener('pointerdown', event => {
   if (!canStartTouch(event) || steeringPointer !== undefined) return
   event.preventDefault()
   steeringStick.setPointerCapture(event.pointerId)
+  steeringOrigin = event.clientX
   steeringPointer = event.pointerId
   steeringStick.classList.add('held')
   moveSteering(event.clientX)
