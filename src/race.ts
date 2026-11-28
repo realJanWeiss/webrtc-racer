@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { createBike } from './bike'
 import { RaceAudio } from './race-audio'
-import { curbGripLoss, maxSpeed, physicsStep } from './physics'
+import { curbGripLoss, maxSpeed, physicsStep, type Controls } from './physics'
 import { createWorld } from './tracks'
 import { getRouteDistance, tracks } from './route'
 import type { Route } from './route'
@@ -31,9 +31,8 @@ export type RaceState = {
 
 export class Race {
   private readonly renderer: T.WebGLRenderer
-  readonly input = new Set<string>()
-  readonly touchInput = new Set<string>()
-  touchSteering = 0
+  private readonly keys = new Set<string>()
+  private touchControls = idleControls
   private readonly audio = new RaceAudio()
   private readonly camera = new T.PerspectiveCamera(49, 1, 0.12, 1200)
   private readonly worlds: World[]
@@ -55,10 +54,6 @@ export class Race {
   private readonly cameraOffset = new T.Vector3()
   private readonly cameraLookOffset = new T.Vector3()
   private readonly onState: (state: RaceState) => void
-
-  private isPressed(key: string) {
-    return this.input.has(key) || this.touchInput.has(key)
-  }
 
   constructor(canvas: HTMLCanvasElement, onState: (state: RaceState) => void) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
@@ -91,13 +86,30 @@ export class Race {
     this.audio.unlock()
   }
 
-  controls() {
+  setKey(key: string, pressed: boolean) {
+    if (pressed) this.keys.add(key)
+    else this.keys.delete(key)
+  }
+
+  setTouchControls(controls: Controls) {
+    this.touchControls = controls
+  }
+
+  private get gasHeld() {
+    return this.keys.has('ArrowUp') || this.touchControls.gas
+  }
+
+  private get brakeHeld() {
+    return this.keys.has('ArrowDown') || this.touchControls.brake
+  }
+
+  controls(): Controls {
     if (this.portrait || !isDrivingPhase(this.phase)) return idleControls
-    const keyboardSteering = +this.input.has('ArrowRight') - +this.input.has('ArrowLeft')
+    const keyboardSteering = +this.keys.has('ArrowRight') - +this.keys.has('ArrowLeft')
     return {
-      steering: keyboardSteering || this.touchSteering,
-      gas: this.isPressed('ArrowUp'),
-      brake: this.isPressed('ArrowDown'),
+      steering: keyboardSteering || this.touchControls.steering,
+      gas: this.gasHeld,
+      brake: this.brakeHeld,
     }
   }
 
@@ -162,7 +174,7 @@ export class Race {
     this.portrait = portrait
     if (!isDrivingPhase(this.phase)) return
     this.previous = undefined
-    this.input.clear()
+    this.keys.clear()
     this.publish()
   }
 
@@ -170,7 +182,7 @@ export class Race {
     this.online = undefined
     this.world = this.worlds[index]
     this.phase = 'ready'
-    this.input.clear()
+    this.keys.clear()
     this.resetGrid()
     this.publish()
   }
@@ -185,12 +197,12 @@ export class Race {
       this.phase = 'paused'
     }
     this.previous = undefined
-    this.input.clear()
+    this.keys.clear()
     this.publish()
   }
 
   blur() {
-    this.input.clear()
+    this.keys.clear()
     if (!this.online && isDrivingPhase(this.phase)) this.togglePause()
   }
 
@@ -297,7 +309,7 @@ export class Race {
     this.time = player.finish ?? this.simulation.time
     if (player.finish !== null) {
       this.phase = 'finished'
-      this.input.clear()
+      this.keys.clear()
     }
   }
 
@@ -344,7 +356,7 @@ export class Race {
     const waitingForLandscape = this.portrait && isDrivingPhase(this.phase)
     const audiblePhase = waitingForLandscape ? 'paused' : this.phase
     const count = audiblePhase === 'countdown' ? String(Math.ceil(this.countdown)) : audiblePhase === 'racing' && this.time < 0.66 ? 'LOS!' : ''
-    const braking = this.phase === 'racing' && this.isPressed('ArrowDown')
+    const braking = this.phase === 'racing' && this.brakeHeld
     const position = racePosition(riders, slot)
     const lap = Math.min(laps, Math.floor(Math.max(0, player.distance) / route.length) + 1)
     this.audio.update({
@@ -354,7 +366,7 @@ export class Race {
       finalLap: lap === laps,
       won: position === 1,
       speedRatio: player.speed / maxSpeed,
-      throttle: !braking && this.isPressed('ArrowUp'),
+      throttle: !braking && this.gasHeld,
       braking,
       onCurb: curbGripLoss(player.lateral) > 0.05,
       scraping: player.scraping,

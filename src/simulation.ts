@@ -32,6 +32,13 @@ export type RiderPose = {
 
 export type Impact = { slot: number; kind: 'barrier' | 'rider'; strength: number }
 
+type ReportImpact = (event: Impact) => void
+type Step = {
+  dt: number
+  startTime: number
+  previous: Pick<RiderPose, 'speed' | 'distance' | 'finish'>[]
+}
+
 export function gridPoses(): RiderPose[] {
   return grid.map(([distance, lateral]) => ({
     distance, lateral, speed: 0, lean: 0, pitch: 0, heading: 0, travelHeading: 0,
@@ -56,41 +63,57 @@ export class Simulation {
   private readonly handling = grid.map(() => createHandling())
   private readonly contacts = new Set<number>()
   private readonly humans: Set<number>
+  private readonly route: Route
+  private readonly finishDistance: number
 
   constructor(route: Route, humanSlots: readonly number[]) {
     this.route = route
+    this.finishDistance = route.length * laps
     this.humans = new Set(humanSlots)
   }
-
-  private readonly route: Route
 
   abandon(slot: number) {
     const rider = this.riders[slot]
     if (rider.finish === null) rider.active = false
   }
 
-  step(dt: number, inputs: ReadonlyMap<number, Controls>, impact: (event: Impact) => void) {
-    const { route, riders } = this
-    const previousTime = this.time
-    this.time += dt
-    const finish = route.length * laps
-    const previous = riders.map(rider => ({ speed: rider.speed, distance: rider.distance, finish: rider.finish }))
-    const advance = (rider: RiderPose, movement: number) => {
-      const remaining = finish - rider.distance
-      rider.distance += movement
-      if (rider.finish === null && movement > 0 && movement >= remaining) {
-        rider.finish = previousTime + dt * remaining / movement
-      }
+  step(dt: number, inputs: ReadonlyMap<number, Controls>, reportImpact: ReportImpact) {
+    const step: Step = {
+      dt,
+      startTime: this.time,
+      previous: this.riders.map(({ speed, distance, finish }) => ({ speed, distance, finish })),
     }
+    this.time += dt
+    this.moveHumans(step, inputs, reportImpact)
+    this.moveBots(step)
+    this.resolveContacts(step, reportImpact)
+    this.updatePoses(step)
+  }
 
+  private advance(rider: RiderPose, movement: number, { startTime, dt }: Step) {
+    const remaining = this.finishDistance - rider.distance
+    rider.distance += movement
+    if (rider.finish === null && movement > 0 && movement >= remaining) {
+      rider.finish = startTime + dt * remaining / movement
+    }
+  }
+
+  private moveHumans(step: Step, inputs: ReadonlyMap<number, Controls>, reportImpact: ReportImpact) {
+    const { route, riders } = this
     for (const slot of this.humans) {
       const rider = riders[slot]
       if (!rider.active || rider.finish !== null) continue
-      const { progress, impact: strength } = drive(rider, this.handling[slot], route, getRouteDistance(rider.distance), inputs.get(slot) ?? idleControls, dt)
-      advance(rider, progress)
-      if (strength > 0) impact({ slot, kind: 'barrier', strength })
+      const distance = getRouteDistance(rider.distance)
+      const controls = inputs.get(slot) ?? idleControls
+      const { progress, impact: strength } = drive(rider, this.handling[slot], route, distance, controls, step.dt)
+      this.advance(rider, progress, step)
+      if (strength > 0) reportImpact({ slot, kind: 'barrier', strength })
     }
+  }
 
+  private moveBots(step: Step) {
+    const { route, riders } = this
+    const { dt, previous } = step
     let botIndex = 0
     for (const [slot, rider] of riders.entries()) {
       if (this.humans.has(slot)) continue
@@ -112,10 +135,13 @@ export class Simulation {
         }
       }
       rider.lateral = MathUtils.damp(rider.lateral, lane, 2.4, dt)
-      advance(rider, rider.speed * dt)
+      this.advance(rider, rider.speed * dt, step)
       rider.lean = MathUtils.clamp(ahead.dot(frame.right) * -1.2, -0.49, 0.49)
     }
+  }
 
+  private resolveContacts({ previous }: Step, reportImpact: ReportImpact) {
+    const { route, riders } = this
     for (const slot of this.humans) {
       const rider = riders[slot]
       const handling = this.handling[slot]
@@ -131,18 +157,21 @@ export class Simulation {
         if (contact.touching) this.contacts.add(key)
         else this.contacts.delete(key)
         if (contact.impact > 0) {
-          impact({ slot, kind: 'rider', strength: contact.impact })
+          reportImpact({ slot, kind: 'rider', strength: contact.impact })
           if (otherIsHuman) {
             const response = riderContact(other, this.handling[otherSlot], before, route.length, false)
-            impact({ slot: otherSlot, kind: 'rider', strength: response.impact })
+            reportImpact({ slot: otherSlot, kind: 'rider', strength: response.impact })
           }
         }
       }
     }
+  }
 
-    for (const [slot, rider] of riders.entries()) {
-      if (!rider.active || (this.humans.has(slot) && previous[slot].finish !== null)) continue
-      if (this.humans.has(slot)) {
+  private updatePoses({ dt, previous }: Step) {
+    for (const [slot, rider] of this.riders.entries()) {
+      const human = this.humans.has(slot)
+      if (!rider.active || (human && previous[slot].finish !== null)) continue
+      if (human) {
         const { lean, pitch, heading, travelHeading, barrier } = this.handling[slot]
         Object.assign(rider, { lean, pitch, heading, travelHeading, scraping: barrier !== 0 })
       }
