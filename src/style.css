@@ -334,3 +334,44 @@ dialog dd { margin: 0; }
   width: 100%; height: 100%;
   border: 0; border-radius: 0;
 }
+
+#lan-dialog { width: min(470px, calc(100% - 24px)); max-height: 94dvh; padding: 0; overflow: hidden; }
+#lan-dialog[open] { display: flex; flex-direction: column; }
+.lan-nav { display: flex; flex: none; align-items: center; padding: 6px 14px 2px; }
+.lan-nav button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 8px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.2;
+}
+.lan-nav button:hover, .lan-nav button:focus-visible { background: #1b2a40; color: #e1e8f6; }
+.lan-nav span { font-size: 16px; line-height: 1; }
+#lan-leave { margin-inline-start: auto; }
+.lan-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 22px 15px; }
+#lan-status, #pair-hint { margin: 10px 0 14px; line-height: 1.45; }
+#pair-hint { font-size: 14px; }
+#lan-pairing { margin-bottom: 16px; }
+#pair-qr, #pair-camera { display: block; width: min(100%, 350px); height: auto; margin: 12px auto; }
+#pair-qr { image-rendering: pixelated; }
+#pair-camera { max-height: 38dvh; object-fit: contain; background: #080d15; }
+#pair-entry { display: grid; gap: 5px; margin: 12px 0 8px; font-size: 14px; }
+#pair-entry textarea { width: 100%; padding: 8px; background: #0c1321; border: 1px solid #405473; color: inherit; border-radius: 4px; resize: vertical; }
+
+#pair-menu { display: grid; gap: 8px; margin-top: 16px; }
+.role-choice {
+  position: relative; display: grid; gap: 3px; text-align: left; padding: 14px 42px 14px 16px;
+  color: inherit; background: #19273c; border: 1px solid #384d67; border-radius: 7px;
+}
+.role-choice:hover, .role-choice:focus-visible { border-color: var(--accent); background: #203349; }
+.role-choice strong { font-size: 16px; }
+.role-choice span { color: var(--muted); font-size: 13px; }
+.role-choice::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 24px; }
+.pair-step { margin: 0 0 6px; color: var(--accent); font-size: 12px; font-weight: 700; }
+.pair-step:empty { display: none; }
+#lan-dialog:has(#pair-panel:not([hidden])) :is(#lan-status, #lan-roster, #lan-track-label, #lan-start, #pair-invite) { display: none; }
+#pair-scan { width: 100%; }
+#pair-alternative { padding-block: 10px; font-size: 14px; }
+#pair-alternative summary { cursor: pointer; color: var(--muted); }
+#pair-alternative[open] summary { margin-bottom: 8px; }
+#pair-back { margin-right: 14px; }
+#lan-roster { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 16px; padding: 0; }
+#lan-roster li { display: flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; }
+#lan-roster li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--rider-color); }

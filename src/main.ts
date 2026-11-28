@@ -1,6 +1,8 @@
 import './style.css'
 import { Race } from './race'
 import type { RaceState } from './race'
+import { LanPairing, pairingMarkup } from './lan-pairing'
+import { invitePrefix } from './lan-peer'
 import { minimumPlayers } from './lan-protocol'
 import type { ClientMessage, Lobby, ServerMessage } from './lan-protocol'
 import { getRouteDistance, tracks } from './route'
@@ -107,14 +109,22 @@ app.innerHTML = `
     </footer>
   </main>
   <dialog id="lan-dialog" aria-labelledby="lan-title">
-    <div class="dialog-heading"><h2 id="lan-title">LAN-Multiplayer</h2></div>
-    <p id="lan-status" role="status"></p>
-    <label id="lan-track-label" hidden>Strecke
-      <select id="lan-track">${tracks.map((track, i) => `<option value="${i}">${track.name}</option>`).join('')}</select>
-    </label>
-    <div class="race-actions">
-      <button class="primary-button" type="button" id="lan-start" hidden>${icons.play} Rennen starten</button>
-      <button class="outline-button" type="button" id="lan-leave">Zurück</button>
+    <div class="lan-nav">
+      <button type="button" id="pair-cancel" hidden><span aria-hidden="true">←</span> Zur Lobby</button>
+      <button type="button" id="lan-leave">Schließen <span aria-hidden="true">×</span></button>
+    </div>
+    <div class="lan-dialog-body">
+      <p class="pair-step" id="pair-step"></p>
+      <div class="dialog-heading"><h2 id="lan-title">LAN-Multiplayer</h2></div>
+      <p id="lan-status" role="status"></p>
+      <ul id="lan-roster" aria-label="Verbundene Fahrer" hidden></ul>
+      ${pairingMarkup}
+      <label id="lan-track-label" hidden>Strecke
+        <select id="lan-track">${tracks.map((track, i) => `<option value="${i}">${track.name}</option>`).join('')}</select>
+      </label>
+      <div class="race-actions">
+        <button class="primary-button" type="button" id="lan-start" hidden>${icons.play} Rennen starten</button>
+      </div>
     </div>
   </dialog>
   <dialog id="controls-dialog" aria-labelledby="controls-title">
@@ -168,7 +178,11 @@ const touchPortrait = matchMedia('(any-pointer: coarse) and (orientation: portra
 let selected = 0
 let phase: RaceState['phase'] = 'ready'
 let race: Race | undefined
-let lanSocket: WebSocket | undefined
+const pairing = new LanPairing(receiveLan, reason => {
+  leaveLan()
+  openLan()
+  lanStatus.textContent = reason
+})
 let lobby: Lobby | undefined
 let onlineRace: number | undefined
 let mapShape: Path2D
@@ -289,31 +303,39 @@ function select(index: number) {
 }
 
 function sendLan(message: ClientMessage) {
-  if (lanSocket?.readyState === WebSocket.OPEN) lanSocket.send(JSON.stringify(message))
+  pairing.send(message)
 }
 
 function refreshLobby() {
   if (!lobby) return
+  pairing.lobby(lobby)
   const isHost = lobby.slot === lobby.host
   const canStart = lobby.phase === 'ready' || lobby.phase === 'finished'
   const playerCount = lobby.players.length
-  element('lan-track-label').hidden = !canStart || !isHost
-  lanStart.hidden = !canStart || !isHost
+  const roster = element('lan-roster')
+  roster.hidden = false
+  const { host, slot: ownSlot } = lobby
+  roster.replaceChildren(...lobby.players.map(slot => {
+    const rider = document.createElement('li')
+    rider.style.setProperty('--rider-color', colors[slot])
+    const role = slot === host ? 'Gastgeber' : `Fahrer ${slot + 1}`
+    rider.textContent = slot === ownSlot ? `${role} (du)` : role
+    return rider
+  }))
+  lanStart.hidden = !canStart || !isHost || playerCount < minimumPlayers
+  element('lan-track-label').hidden = lanStart.hidden
   lanStart.disabled = playerCount < minimumPlayers
   if (canStart && lanStart.disabled && lanDialog.open) exitRaceFullscreen()
-  lanLeave.textContent = 'LAN-Spiel verlassen'
   const message = !canStart ? 'Das Rennen läuft noch.'
-    : playerCount < minimumPlayers ? 'Warte auf mindestens eine weitere Person.'
-    : isHost ? 'Wähle die Strecke und starte das Rennen.' : 'Warte auf den Rennstart.'
+    : playerCount < minimumPlayers ? 'Lade jemanden ein, um zu starten.'
+    : isHost ? 'Wähle die Strecke und starte das Rennen.' : 'Du bist verbunden. Der Gastgeber startet das Rennen.'
   lanStatus.textContent = `${playerCount} von ${colors.length} Fahrerplätzen belegt. ${message}`
 }
 
 function leaveLan() {
-  const socket = lanSocket
-  lanSocket = undefined
+  pairing.close()
   lobby = undefined
   lanDialog.close()
-  socket?.close()
   if (onlineRace !== undefined) {
     onlineRace = undefined
     resetTouchControls()
@@ -322,51 +344,37 @@ function leaveLan() {
   return exitRaceFullscreen()
 }
 
-function joinLan() {
-  if (!race || lanSocket) return
-  race.unlockAudio()
+function openLan() {
+  if (!race) return
   race.setPortrait(touchPortrait.matches)
   lanTrack.value = String(selected)
   lanStart.hidden = true
+  element('lan-roster').hidden = true
   element('lan-track-label').hidden = true
-  lanLeave.textContent = 'Zurück'
-  lanStatus.textContent = 'Verbinde mit dem LAN-Spiel …'
-  lanDialog.showModal()
-  const url = new URL('/ws', location.href)
-  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const socket = new WebSocket(url)
-  lanSocket = socket
-  let errorMessage: string | undefined
-  socket.addEventListener('message', ({ data }) => {
-    if (lanSocket !== socket) return
-    const message: ServerMessage = JSON.parse(data)
-    if (message.type === 'lobby') {
-      lobby = message
-      refreshLobby()
-    } else if (message.type === 'snapshot' && lobby && race) {
-      const starting = onlineRace !== message.race
-      if (starting) {
-        onlineRace = message.race
-        blurRace()
-        showTrack(message.track)
-        lanDialog.close()
-      }
-      race.applySnapshot(message, lobby.slot)
-      if (starting) focusStage()
-    } else if (message.type === 'error') errorMessage = message.message
-  })
-  socket.addEventListener('close', () => {
-    if (lanSocket !== socket) return
-    const wasConnected = lobby !== undefined
-    leaveLan()
-    lanStart.hidden = true
-    element('lan-track-label').hidden = true
-    lanLeave.textContent = 'Zurück'
-    lanStatus.textContent = errorMessage ?? (wasConnected
-      ? 'Verbindung zum LAN-Spiel verloren.'
-      : 'Der LAN-Server ist unter dieser Adresse nicht erreichbar.')
-    lanDialog.showModal()
-  })
+  lanStatus.textContent = 'Spielt mit 2–4 Fahrern im selben WLAN oder LAN.'
+  if (!lanDialog.open) lanDialog.showModal()
+  const supported = window.isSecureContext && typeof RTCPeerConnection !== 'undefined' &&
+    typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined'
+  element('lan-pairing').hidden = !supported
+  if (!supported) lanStatus.textContent = 'Öffne das Spiel über HTTPS oder localhost in einem Browser mit WebRTC-Unterstützung.'
+  return supported
+}
+
+function receiveLan(message: ServerMessage) {
+  if (message.type === 'lobby') {
+    lobby = message
+    refreshLobby()
+  } else if (message.type === 'snapshot' && lobby && race) {
+    const starting = onlineRace !== message.race
+    if (starting) {
+      onlineRace = message.race
+      blurRace()
+      showTrack(message.track)
+      lanDialog.close()
+    }
+    race.applySnapshot(message, lobby.slot)
+    if (starting) focusStage()
+  }
 }
 
 function start() {
@@ -419,9 +427,19 @@ try {
 cards.forEach((card, index) => card.addEventListener('click', () => select(index)))
 touchPortrait.addEventListener('change', event => race?.setPortrait(event.matches))
 startButton.addEventListener('click', start)
-lanButton.addEventListener('click', joinLan)
+lanButton.addEventListener('click', () => {
+  race?.unlockAudio()
+  openLan()
+})
+if (location.hash.startsWith(invitePrefix) && openLan()) {
+  const invitation = location.href
+  history.replaceState(history.state, '', location.pathname + location.search)
+  void pairing.join(invitation)
+  window.addEventListener('pointerdown', () => race?.unlockAudio(), { once: true })
+}
+window.addEventListener('pagehide', leaveLan)
 lanStart.addEventListener('click', () => {
-  if (lanSocket?.readyState !== WebSocket.OPEN) return
+  if (!lobby || lanStart.disabled) return
   enterRaceFullscreen()
   sendLan({ type: 'start', track: Number(lanTrack.value) })
 })

@@ -27,4 +27,4 @@ export type Snapshot = {
   impacts: Impact[]
 }
 
-export type ServerMessage = Lobby | Snapshot | { type: 'error'; message: string }
+export type ServerMessage = Lobby | Snapshot

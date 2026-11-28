@@ -1,12 +1,7 @@
 import { defineConfig } from 'vite'
+import { lanHttps } from './dev/lan-https.ts'
 
-export default defineConfig({
-  server: {
-    proxy: {
-      '/ws': {
-        target: 'ws://127.0.0.1:3000',
-        ws: true,
-      },
-    },
-  },
-})
+export default defineConfig(({ command, mode, isPreview }) => ({
+  base: './',
+  server: command === 'serve' && mode === 'lan' && !isPreview ? { https: lanHttps() } : undefined,
+}))
