@@ -15,6 +15,7 @@ export class LanHost {
   private simulation?: Simulation
   private track = 0
   private race = 0
+  private sequence = 0
   private countdown = 0
   private impacts: Impact[] = []
   private accumulator = 0
@@ -46,6 +47,7 @@ export class LanHost {
       if (!Number.isInteger(message.track) || !tracks[message.track]) return
       this.track = message.track
       this.race++
+      this.sequence = 0
       this.simulation = new Simulation(createRoute(tracks[this.track]), [...this.players.keys()])
       this.inputs.clear()
       this.impacts = []
@@ -81,6 +83,7 @@ export class LanHost {
     if (!simulation || this.phase === 'ready') return
     const snapshot: Snapshot = {
       type: 'snapshot', phase: this.phase, track: this.track, race: this.race, time: simulation.time,
+      sequence: this.sequence++, sentAt: performance.now(),
       countdown: this.countdown, riders: simulation.riders, impacts: this.impacts,
     }
     this.impacts = []

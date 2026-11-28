@@ -20,6 +20,8 @@ export type Snapshot = {
   type: 'snapshot'
   phase: Exclude<Lobby['phase'], 'ready'>
   track: number
+  sequence: number
+  sentAt: number
   race: number
   time: number
   countdown: number

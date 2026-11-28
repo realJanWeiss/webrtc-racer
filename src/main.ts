@@ -370,6 +370,7 @@ function receiveLan(message: ServerMessage) {
     lobby = message
     refreshLobby()
   } else if (message.type === 'snapshot' && lobby && race) {
+    if (onlineRace !== undefined && message.race < onlineRace) return
     const starting = onlineRace !== message.race
     if (starting) {
       guestFullscreenPending = touchDevice.matches && lobby.slot !== lobby.host && !document.fullscreenElement

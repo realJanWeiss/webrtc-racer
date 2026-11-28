@@ -1,3 +1,5 @@
+import type { ClientMessage, ServerMessage } from './lan-protocol'
+
 // The URL fragment travels between players and is never sent to the static host.
 export const invitePrefix = '#einladung='
 const replyPrefix = 'apex1.'
@@ -51,6 +53,7 @@ type PeerEvents = {
 export class LanPeer {
   private connection = new RTCPeerConnection({ iceServers: [] })
   private channel?: RTCDataChannel
+  private positions?: RTCDataChannel
   private stopped = new AbortController()
   private timeout?: number
   private events: PeerEvents
@@ -67,6 +70,7 @@ export class LanPeer {
 
   async invite() {
     this.attach(this.connection.createDataChannel('apex-moto'))
+    this.attach(this.connection.createDataChannel('apex-positions', { ordered: false, maxRetransmits: 0 }))
     const sdp = await this.gather(await this.connection.createOffer())
     const url = new URL(location.href)
     url.hash = invitePrefix + this.id + '.' + await encodeSdp(sdp)
@@ -92,14 +96,17 @@ export class LanPeer {
     if (this.channel?.readyState !== 'open') this.timeout = window.setTimeout(() => this.lost(), 20000)
   }
 
-  send(message: unknown) {
+  send(message: ClientMessage | ServerMessage) {
     if (this.channel?.readyState !== 'open') return
-    if (this.channel.bufferedAmount > 128 * 1024) {
+    const routine = message.type === 'snapshot' && message.sequence > 0 && message.phase !== 'finished'
+    const channel = routine && this.positions?.readyState === 'open' ? this.positions : this.channel
+    if (channel === this.positions && channel.bufferedAmount > 0) return
+    if (channel.bufferedAmount > 128 * 1024) {
       this.lost()
       return
     }
     try {
-      this.channel.send(JSON.stringify(message))
+      channel.send(JSON.stringify(message))
     } catch {
       this.lost()
     }
@@ -119,19 +126,22 @@ export class LanPeer {
   }
 
   private attach(channel: RTCDataChannel) {
-    if (channel.label !== 'apex-moto' || this.channel) {
+    if (channel.label === 'apex-positions' && !this.positions) {
+      this.positions = channel
+    } else if (channel.label === 'apex-moto' && !this.channel) {
+      this.channel = channel
+      channel.onopen = () => {
+        clearTimeout(this.timeout)
+        if (!this.stopped.signal.aborted) this.events.open()
+      }
+      channel.onclose = channel.onerror = () => this.lost()
+    } else {
       channel.close()
       return
-    }
-    this.channel = channel
-    channel.onopen = () => {
-      clearTimeout(this.timeout)
-      if (!this.stopped.signal.aborted) this.events.open()
     }
     channel.onmessage = ({ data }) => {
       if (!this.stopped.signal.aborted && typeof data === 'string') this.events.message(data)
     }
-    channel.onclose = channel.onerror = () => this.lost()
   }
 
   private async gather(description: RTCSessionDescriptionInit) {

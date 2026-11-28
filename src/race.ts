@@ -48,7 +48,9 @@ export class Race {
   private accumulator = 0
   private simulation!: Simulation
   private readonly localInput = new Map([[0, idleControls]])
-  private online: { race: number; slot: number; receivedAt: number } | undefined
+  private online: { race: number; slot: number; receivedAt: number; sequence: number } | undefined
+  private guestFrames: Snapshot[] = []
+  private clockOffset = Infinity
   private resetCamera = true
   private readonly cameraOffset = new T.Vector3()
   private readonly cameraLookOffset = new T.Vector3()
@@ -102,13 +104,21 @@ export class Race {
 
   applySnapshot(snapshot: Snapshot, slot: number) {
     const isNewRace = this.online?.race !== snapshot.race
+    if (this.online && !isNewRace && snapshot.sequence <= this.online.sequence) return
     const receivedAt = performance.now()
     if (isNewRace) {
+      this.guestFrames = []
+      this.clockOffset = Infinity
       this.world = this.worlds[snapshot.track]
       this.resetGrid()
     }
     const previousBlend = this.onlineBlend(receivedAt)
-    this.online = { race: snapshot.race, slot, receivedAt }
+    this.online = { race: snapshot.race, slot, receivedAt, sequence: snapshot.sequence }
+    if (slot !== 0 && Number.isFinite(snapshot.sentAt)) {
+      this.clockOffset = Math.min(this.clockOffset, receivedAt - snapshot.sentAt)
+      this.guestFrames.push(snapshot)
+      if (this.guestFrames.length > 8) this.guestFrames.shift()
+    }
     const player = snapshot.riders[slot]
     this.phase = player.finish === null ? snapshot.phase : 'finished'
     this.time = player.finish ?? snapshot.time
@@ -131,6 +141,22 @@ export class Race {
 
   private onlineBlend(now: number) {
     return T.MathUtils.clamp((now - (this.online?.receivedAt ?? now)) / snapshotInterval, 0, 1)
+  }
+
+  private renderOnline(now: number, dt: number) {
+    const frames = this.guestFrames
+    if (!frames.length) {
+      this.render(dt, this.onlineBlend(now))
+      return
+    }
+    // Map guest time to the host clock and play two snapshot intervals behind.
+    const playAt = now - this.clockOffset - 2 * snapshotInterval
+    while (frames.length > 1 && frames[1].sentAt <= playAt) frames.shift()
+    const first = frames[0]
+    const next = frames[1] ?? first
+    const span = next.sentAt - first.sentAt
+    const blend = span > 0 ? T.MathUtils.clamp((playAt - first.sentAt) / span, 0, 1) : 1
+    this.render(dt, blend, first.riders, next.riders)
   }
 
   setPortrait(portrait: boolean) {
@@ -195,7 +221,7 @@ export class Race {
       const dt = Math.min((now - (this.previous ?? now)) / 1000, 0.1)
       this.previous = now
       if (this.online) {
-        this.render(dt, this.onlineBlend(now))
+        this.renderOnline(now, dt)
         return
       }
       const active = !this.portrait && isDrivingPhase(this.phase)
@@ -247,18 +273,18 @@ export class Race {
     this.resetCamera = true
   }
 
-  private place(rider: Rider, blend: number, dt: number) {
-    const { bike, previousPose } = rider
+  private place(rider: Rider, blend: number, dt: number, previousPose = rider.previousPose, pose: RiderPose = rider) {
+    const { bike } = rider
     const { lerp, damp } = T.MathUtils
-    const distance = getRouteDistance(lerp(previousPose.distance, rider.distance, blend))
-    const lateral = lerp(previousPose.lateral, rider.lateral, blend)
+    const distance = getRouteDistance(lerp(previousPose.distance, pose.distance, blend))
+    const lateral = lerp(previousPose.lateral, pose.lateral, blend)
     const frame = this.world.route.frame(distance, lateral)
-    const heading = lerp(previousPose.heading, rider.heading, blend)
+    const heading = lerp(previousPose.heading, pose.heading, blend)
     bike.node.position.copy(frame.point)
     bike.node.rotation.y = frame.yaw - heading
-    bike.body.rotation.z = damp(bike.body.rotation.z, lerp(previousPose.lean, rider.lean, blend), 10, dt)
-    bike.body.rotation.x = damp(bike.body.rotation.x, lerp(previousPose.pitch, rider.pitch, blend), 9, dt)
-    const wheelAngle = lerp(previousPose.wheelAngle, rider.wheelAngle, blend)
+    bike.body.rotation.z = damp(bike.body.rotation.z, lerp(previousPose.lean, pose.lean, blend), 10, dt)
+    bike.body.rotation.x = damp(bike.body.rotation.x, lerp(previousPose.pitch, pose.pitch, blend), 9, dt)
+    const wheelAngle = lerp(previousPose.wheelAngle, pose.wheelAngle, blend)
     for (const wheel of bike.wheels) wheel.rotation.x = wheelAngle
   }
 
@@ -276,7 +302,7 @@ export class Race {
     }
   }
 
-  private render(dt: number, onlineBlend?: number) {
+  private render(dt: number, onlineBlend?: number, previous?: RiderPose[], current?: RiderPose[]) {
     const { scene, riders, updateScenery } = this.world
     updateScenery?.(this.time)
     const slot = this.online?.slot ?? 0
@@ -284,13 +310,13 @@ export class Race {
     const startView = this.phase === 'ready' || this.phase === 'finished'
     // Interpolate between the most recent simulation poses.
     const blend = onlineBlend ?? (startView ? 1 : this.accumulator / physicsStep)
-    this.place(player, blend, dt)
-    for (const rider of riders) {
-      rider.bike.node.visible = rider.active
-      if (rider !== player && rider.active) this.place(rider, blend, dt)
-    }
+    riders.forEach((rider, i) => {
+      const pose = current?.[i] ?? rider
+      rider.bike.node.visible = pose.active
+      if (pose.active) this.place(rider, blend, dt, previous?.[i], pose)
+    })
     const { lerp } = T.MathUtils
-    const speedRatio = lerp(player.previousPose.speed, player.speed, blend) / maxSpeed
+    const speedRatio = lerp(previous?.[slot].speed ?? player.previousPose.speed, current?.[slot].speed ?? player.speed, blend) / maxSpeed
     const bike = player.bike.node
     const forward = new T.Vector3(0, 0, -1).applyEuler(bike.rotation)
     const offset = forward.clone().multiplyScalar(-6.35 - speedRatio * 1.85)
