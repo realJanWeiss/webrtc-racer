@@ -1,4 +1,4 @@
-import type { TrackId } from './game-config'
+import { isDrivingPhase, type TrackId } from './game-config'
 import { LanPairing } from './lan-pairing'
 import { invitePrefix } from './lan-peer'
 import type { ServerMessage, Snapshot } from './lan-protocol'
@@ -24,7 +24,6 @@ export class LanSession {
   readonly pairing: LanPairing
   private view = initialLanView
   private raceId?: number
-  private guestFullscreenPending = false
   private startRequest?: symbol
   private disposed = false
 
@@ -84,10 +83,9 @@ export class LanSession {
     else void this.pairing.join(invitation)
   }
 
-  async joinFromButton() {
+  joinFromButton() {
     this.events.unlockAudio()
     this.pairing.guestEntry()
-    await this.enterGuestFullscreen()
     const { invitation } = this.view
     if (!invitation || !this.dialog.open) return
     this.update({ invitation: undefined })
@@ -104,12 +102,10 @@ export class LanSession {
 
   returnToLobby() {
     this.update({ open: true })
-    if (this.isGuest) void this.enterGuestFullscreen()
     if (!this.dialog.open) this.dialog.showModal()
   }
 
   leave() {
-    this.guestFullscreenPending = false
     this.startRequest = undefined
     this.pairing.close()
     this.update({ open: false, lobby: undefined, invitation: undefined, starting: false, status: undefined })
@@ -118,14 +114,14 @@ export class LanSession {
       this.raceId = undefined
       this.events.leaveRace()
     }
-    return this.display.exit()
+    return this.display.fullscreen.exit()
   }
 
   async start() {
     if (this.startRequest || !canStartLanRace(this.view.lobby)) return
     const request = this.startRequest = Symbol()
     this.update({ starting: true })
-    await this.display.enter()
+    await this.display.fullscreen.enter()
     if (this.startRequest !== request) return
     if (this.dialog.open && canStartLanRace(this.view.lobby)) {
       this.pairing.send({ type: 'start', track: this.view.track })
@@ -134,28 +130,12 @@ export class LanSession {
     this.update({ starting: false })
   }
 
-  retryGuestFullscreen() {
-    if (!this.guestFullscreenPending) return
-    this.guestFullscreenPending = false
-    void this.display.enter()
-  }
-
   dispose() {
     this.disposed = true
     this.startRequest = undefined
     window.clearInterval(this.timer)
     this.pairing.close()
     this.dialog.close()
-  }
-
-  private enterGuestFullscreen() {
-    if (!this.display.touch.matches) return
-    // Keep the lobby dialog and its sibling race stage in the fullscreen tree.
-    return this.display.enter(document.documentElement, () => {
-      if (!this.dialog.open) return
-      this.dialog.close()
-      this.dialog.showModal()
-    })
   }
 
   private receive(message: ServerMessage) {
@@ -168,11 +148,14 @@ export class LanSession {
 
     const starting = this.raceId !== message.race
     if (starting) {
-      this.guestFullscreenPending = this.display.touch.matches && this.isGuest && !document.fullscreenElement
       this.raceId = message.race
       this.update({ open: false, starting: false })
       this.events.startRace(message.track)
       this.dialog.close()
+      if (this.keepsFullscreen && isDrivingPhase(message.phase) && !document.fullscreenElement) {
+        // A remote start may lack user activation. The race screen offers a fullscreen button.
+        void this.display.fullscreen.enter()
+      }
     }
     this.events.applySnapshot(message, lobby.slot)
     if (starting) this.display.focus()

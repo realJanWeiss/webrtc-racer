@@ -78,7 +78,7 @@ export class GameController {
       if (initialTrack !== this.view.track) this.selectTrack(initialTrack)
       const thumbnails = this.race.thumbnails()
       this.race.run()
-      this.update({ thumbnails, status: 'ready', canRotateFullscreen: this.display.canRotateFullscreen })
+      this.update({ thumbnails, status: 'ready', canRotateFullscreen: this.display.fullscreen.canRotate })
     } catch (error) {
       console.error(error)
       this.race?.dispose()
@@ -99,7 +99,7 @@ export class GameController {
     if (!race || this.view.starting) return
     this.update({ starting: true })
     race.unlockAudio()
-    await this.display.enter()
+    await this.display.fullscreen.enter()
     if (this.lifecycle.signal.aborted) return
     this.update({ starting: false })
     race.start(this.display.portrait.matches)
@@ -123,7 +123,7 @@ export class GameController {
     if (this.lan.inRace) await this.lan.leave()
     else {
       this.selectTrack(this.view.track)
-      await this.display.exit()
+      await this.display.fullscreen.exit()
     }
     return this.view.track
   }
@@ -134,7 +134,7 @@ export class GameController {
   }
 
   fullscreen() {
-    void this.display.enter()
+    void this.display.fullscreen.enter()
     this.display.focus()
   }
 
@@ -143,14 +143,14 @@ export class GameController {
   }
 
   requestLandscape() {
-    void this.display.enter()
+    void this.display.fullscreen.enter()
   }
 
   dispose() {
     this.lifecycle.abort()
     this.lan.dispose()
     this.race?.dispose()
-    void this.display.exit()
+    void this.display.fullscreen.exit()
   }
 
   private blur() {
@@ -166,19 +166,18 @@ export class GameController {
     if (phase !== this.phase) {
       if (!active) this.resetTouch()
       // A mobile guest can receive a rematch without another local start gesture.
-      if (phase === 'finished' && !this.lan.keepsFullscreen) void this.display.exit()
+      if (phase === 'finished' && !this.lan.keepsFullscreen) void this.display.fullscreen.exit()
     }
     this.minimap.draw({ riders, route, slot })
     this.update({ race: { ...hud, riderCount: riders.filter(rider => rider.active).length }, online: this.lan.inRace })
   }
 
   private bindEvents() {
-    const { stage, help, lobby } = this.elements
+    const { help, lobby } = this.elements
     const options = { signal: this.lifecycle.signal }
     this.display.portrait.addEventListener('change', event => this.race?.setPortrait(event.matches), options)
-    stage.addEventListener('pointerup', () => this.lan.retryGuestFullscreen(), options)
     document.addEventListener('fullscreenchange', () => {
-      this.update({ canRotateFullscreen: this.display.canRotateFullscreen })
+      this.update({ canRotateFullscreen: this.display.fullscreen.canRotate })
       if (!document.fullscreenElement) this.blur()
     }, options)
     document.addEventListener('visibilitychange', () => {

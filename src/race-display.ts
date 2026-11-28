@@ -1,51 +1,15 @@
-type LockableOrientation = ScreenOrientation & {
-  lock?: (mode: 'landscape') => Promise<void>
-}
+import { createRaceFullscreen } from './race-fullscreen.ts'
 
 export class RaceDisplay {
   readonly touch = matchMedia('(any-pointer: coarse)')
   readonly portrait = matchMedia('(any-pointer: coarse) and (orientation: portrait)')
+  readonly fullscreen: ReturnType<typeof createRaceFullscreen>
 
   private readonly stage: HTMLElement
-  private readonly orientation = screen.orientation as LockableOrientation | undefined
-  private readonly canLockLandscape = this.touch.matches && typeof this.orientation?.lock === 'function'
-  private landscapeRequested = false
 
   constructor(stage: HTMLElement) {
     this.stage = stage
-  }
-
-  get canRotateFullscreen() {
-    return !document.fullscreenElement && this.canLockLandscape && document.fullscreenEnabled
-  }
-
-  async enter(target = this.stage, onEnter?: () => void) {
-    if (document.fullscreenEnabled && !document.fullscreenElement) {
-      try {
-        await target.requestFullscreen()
-        onEnter?.()
-      } catch {
-        // Orientation locking can also work in an installed app without fullscreen.
-      }
-    }
-    if (this.canLockLandscape) {
-      this.landscapeRequested = true
-      void this.orientation?.lock?.('landscape').catch(() => {})
-    }
-  }
-
-  exit() {
-    if (this.landscapeRequested) {
-      try {
-        this.orientation?.unlock()
-      } catch {
-        // Some browsers expose the API but reject orientation changes.
-      }
-      this.landscapeRequested = false
-    }
-    if (document.fullscreenElement === this.stage || document.fullscreenElement === document.documentElement) {
-      return document.exitFullscreen().catch(() => {})
-    }
+    this.fullscreen = createRaceFullscreen(stage, this.touch.matches)
   }
 
   focus() {

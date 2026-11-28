@@ -152,6 +152,65 @@ test('two riders pair by QR and pasted reply, race, and handle a disconnect', as
   }
 })
 
+test('a phone stays out of fullscreen until the host starts the race', async ({ page: host, browser, baseURL }) => {
+  await host.goto('./')
+  await host.getByRole('button', { name: 'LAN-Multiplayer' }).click()
+  await host.getByRole('button', { name: /Spiel erstellen/ }).click()
+  await expect(host.getByRole('img', { name: 'QR-Code mit Einladungslink' })).toBeVisible()
+  await host.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', { value: async () => { throw new Error('Clipboard unavailable') } })
+  })
+  await host.getByText('Ohne Kamera verbinden').click()
+  await host.getByRole('button', { name: 'Link kopieren' }).click()
+  const invitation = await host.getByRole('textbox', { name: 'Einladungslink zum Kopieren' }).inputValue()
+
+  const guestContext = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } })
+  try {
+    await guestContext.addInitScript(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: async () => { throw new Error('Clipboard unavailable') } })
+      const requestFullscreen = Element.prototype.requestFullscreen
+      Element.prototype.requestFullscreen = function () {
+        performance.mark('fullscreen-request')
+        if (performance.getEntriesByName('fullscreen-request').length === 1) {
+          return Promise.reject(new DOMException('User activation required', 'NotAllowedError'))
+        }
+        return requestFullscreen.call(this)
+      }
+      Object.defineProperty(screen.orientation, 'lock', { value: async (mode: string) => {
+        performance.mark(`orientation-lock-${mode}`)
+      } })
+    })
+    const guest = await guestContext.newPage()
+    await guest.goto(invitation)
+    await guest.getByRole('button', { name: /Spiel beitreten/ }).tap()
+    await expect(guest.getByRole('heading', { name: 'Antwort zeigen' })).toBeVisible()
+    await guest.getByText('Ohne Kamera verbinden').tap()
+    await guest.getByRole('button', { name: 'Antwort kopieren' }).tap()
+    const reply = await guest.getByRole('textbox', { name: 'Antwort zum Kopieren' }).inputValue()
+
+    await host.bringToFront()
+    await host.getByRole('button', { name: 'Antwort einfügen' }).click()
+    await host.getByRole('textbox', { name: 'Antwort des Gastes' }).fill(reply)
+    await host.getByRole('button', { name: 'Antwort bestätigen' }).click()
+    await expect(guest.locator('#lan-roster li')).toHaveCount(2)
+    const fullscreenRequests = () => guest.evaluate(() => performance.getEntriesByName('fullscreen-request').length)
+    const landscapeRequests = () => guest.evaluate(() => performance.getEntriesByName('orientation-lock-landscape').length)
+    expect(await fullscreenRequests()).toBe(0)
+    expect(await landscapeRequests()).toBe(0)
+
+    await host.getByRole('button', { name: 'Rennen starten' }).click()
+    await expect(guest.getByRole('heading', { name: 'Dreh dein Handy' })).toBeVisible()
+    await expect.poll(fullscreenRequests).toBe(1)
+    await guest.bringToFront()
+    await guest.getByRole('button', { name: 'Querformat im Vollbild öffnen' }).tap()
+    await expect.poll(() => stage(guest).evaluate(node => document.fullscreenElement === node)).toBe(true)
+    await expect.poll(fullscreenRequests).toBe(2)
+    await expect.poll(landscapeRequests).toBe(2)
+  } finally {
+    await guestContext.close()
+  }
+})
+
 async function center(locator: Locator) {
   const bounds = await locator.boundingBox()
   if (!bounds) throw new Error('Touch target is unavailable')

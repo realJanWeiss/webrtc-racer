@@ -67,7 +67,7 @@ export default function LanDialogContent({ view, getSession }: { view: LanView; 
             <PairingChoice id="pair-host" label="Spiel erstellen" hidden={!!invitation} onClick={() => getSession()?.pairing.hostGame()}>
               Freunde einladen und die Strecke wählen
             </PairingChoice>
-            <PairingChoice id="pair-join" label="Spiel beitreten" onClick={() => void getSession()?.joinFromButton()}>
+            <PairingChoice id="pair-join" label="Spiel beitreten" onClick={() => getSession()?.joinFromButton()}>
               Eine Einladung scannen oder öffnen
             </PairingChoice>
           </div>
