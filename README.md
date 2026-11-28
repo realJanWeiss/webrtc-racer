@@ -1,5 +1,9 @@
 # APEX MOTO
 
+## Development
+
+Run `pnpm install --frozen-lockfile` and `pnpm dev`. Vite serves the game over HTTPS on your local network and uses OpenSSL (included with macOS) to generate a certificate for your current LAN IPv4 addresses.
+
 ## Static hosting
 
 Run `pnpm install --frozen-lockfile` and `pnpm build`. Publish the contents of `dist/` to an HTTPS static host. The game supports deployment at the domain root or in a subdirectory. Use `pnpm preview` for a local single-device preview.
@@ -8,11 +12,9 @@ Run `pnpm install --frozen-lockfile` and `pnpm build`. Publish the contents of `
 
 ### Test on your Wi-Fi before deploying
 
-From the project directory, run `pnpm install --frozen-lockfile` and `pnpm dev:lan`. This starts Vite on HTTPS and generates a development certificate for your current LAN IPv4 addresses using OpenSSL (included with macOS).
-
 On first use, install the public **apex-moto-lan.crt** file printed in the terminal on each test device. On the Mac, import it into the login keychain in Keychain Access, open the certificate, and set its SSL trust to **Always Trust**. For an iPhone or iPad, AirDrop the public certificate, install the downloaded profile in Settings, then enable full trust under **General → About → Certificate Trust Settings**. For Android, use the security settings to install it as a CA certificate. Keep the CA private key on the host.
 
-Open Vite’s **HTTPS Network URL** on the host Mac, then create the race. The invite QR uses the address in the host’s browser. If the Mac’s Wi-Fi address changes, restart `pnpm dev:lan` to issue a matching server certificate under the same trusted CA.
+Open Vite’s **HTTPS Network URL** on the host Mac, then create the race. The invite QR uses the address in the host’s browser. If the Mac’s Wi-Fi address changes, restart `pnpm dev` to issue a matching server certificate under the same trusted CA.
 
 ### Pair and race
 
