@@ -11,6 +11,17 @@ pnpm dev
 
 Local testing requires HTTPS. Accept the self-signed certificate on each test device.
 
+## Tests
+
+With Node.js 22.18 or newer, install Chromium once and run both suites.
+
+```sh
+pnpm exec playwright install --only-shell chromium
+pnpm test
+```
+
+Use `pnpm test:unit` for the simulation and LAN host checks, or `pnpm test:e2e` for the browser checks against the production build.
+
 ## Static hosting
 
 After installing dependencies, run `pnpm build` and publish the contents of `dist/` to an HTTPS static host.
