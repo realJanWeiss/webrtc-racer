@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
 const baseURL = 'http://127.0.0.1:4179/games/moto/'
+const buildDir = 'node_modules/.cache/webrtc-racer'
 
 export default defineConfig({
   testDir: './tests',
@@ -21,7 +22,7 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: 'pnpm build && pnpm preview --host 127.0.0.1 --port 4179 --strictPort --base /games/moto/',
+    command: `pnpm build --mode playwright --outDir ${buildDir} && pnpm preview --outDir ${buildDir} --host 127.0.0.1 --port 4179 --strictPort --base /games/moto/`,
     url: baseURL,
     timeout: 30_000,
   },

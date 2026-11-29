@@ -2,16 +2,17 @@ import { expect, test, type BrowserContext, type Locator, type Page } from '@pla
 
 const stage = (page: Page) => page.locator('section[data-phase][data-track]')
 
-async function reduceRaceResolution(context: BrowserContext) {
-  // The race renderer reads this value when sizing its drawing buffer. CSS and touch coordinates stay unchanged.
+async function configureRaceInteractions(context: BrowserContext) {
+  // Reduce the WebGL drawing buffer at the same CSS viewport and touch scale.
   await context.addInitScript(() => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 0.5, configurable: true })
+    Reflect.set(window, 'shortRaceCountdown', true)
   })
 }
 
 const interactionTest = test.extend({
   context: async ({ context }, use) => {
-    await reduceRaceResolution(context)
+    await configureRaceInteractions(context)
     await use(context)
   },
 })
@@ -59,6 +60,7 @@ test('the production page loads at a subpath and defers the engine and lobby', a
   }
 
   await start.click()
+  await expect(stage(page)).toHaveAttribute('data-phase', 'countdown')
   await expect(stage(page)).toHaveAttribute('data-phase', 'racing')
   await expect(stage(page)).toHaveAttribute('data-track', 'circuit')
   await accelerate(page)
@@ -147,7 +149,7 @@ interactionTest('two riders pair by QR and pasted reply, race, and handle a disc
   await host.setViewportSize(viewport)
   const guestContext = await browser.newContext({ baseURL, viewport })
   try {
-    await reduceRaceResolution(guestContext)
+    await configureRaceInteractions(guestContext)
     await host.goto('./')
     await host.getByRole('button', { name: 'LAN-Multiplayer' }).click()
     await host.getByRole('button', { name: /Spiel erstellen/ }).click()
@@ -233,7 +235,7 @@ interactionTest('a phone stays out of fullscreen until the host starts the race'
 
   const guestContext = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } })
   try {
-    await reduceRaceResolution(guestContext)
+    await configureRaceInteractions(guestContext)
     await guestContext.addInitScript(() => {
       Object.defineProperty(navigator.clipboard, 'writeText', { value: async () => { throw new Error('Clipboard unavailable') } })
       const requestFullscreen = Element.prototype.requestFullscreen
@@ -294,6 +296,7 @@ async function center(locator: Locator) {
 }
 
 interactionTest('a paired phone sends tilt and pedals to the single-player race', async ({ page: host, browser, baseURL }) => {
+  await host.clock.install()
   await host.setViewportSize({ width: 820, height: 510 })
   await host.addInitScript(() => {
     // Keep the software-rendered race at the test viewport size.
@@ -423,6 +426,7 @@ interactionTest('a paired phone sends tilt and pedals to the single-player race'
     await phone.getByRole('button', { name: 'Rennen fortsetzen' }).tap()
     await expect(stage(host)).toHaveAttribute('data-phase', 'racing')
     await phone.evaluate(() => Reflect.set(window, 'dropWheelInput', true))
+    await host.clock.fastForward(4001)
     await expect(stage(host)).toHaveAttribute('data-phase', 'paused')
     await expect(host.getByText('Die Verbindung zum Handy wurde unterbrochen. Das Rennen ist pausiert.')).toBeVisible()
     await expect(phone.getByText(/Scanne auf dem Spielbildschirm einen neuen QR-Code/)).toBeVisible()
