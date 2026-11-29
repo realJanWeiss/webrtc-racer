@@ -17,7 +17,7 @@ const PhoneControllerPage = lazy(() => import('./phone-controller-page'))
 
 export function GameApp() {
   if (location.hash.startsWith(wheelInvitePrefix)) {
-    return <Suspense fallback={<main role="status">Handy-Lenkrad wird geladen …</main>}><PhoneControllerPage /></Suspense>
+    return <Suspense><PhoneControllerPage /></Suspense>
   }
   return <RaceApp />
 }
