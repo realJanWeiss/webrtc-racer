@@ -1,6 +1,8 @@
 import type { Controls } from './physics'
 
-const stickTravel = 28
+const fullSteeringTravel = 56
+const thumbTravel = 28
+const deadZone = 4
 const releaseEvents = ['pointerup', 'pointercancel', 'lostpointercapture'] as const
 
 export function bindTouchControls(
@@ -21,12 +23,11 @@ export function bindTouchControls(
   }
 
   function moveSteering(clientX: number) {
-    // Keep full lock at the thumb when it slides past the virtual stick's stop.
-    const offset = Math.max(-stickTravel, Math.min(stickTravel, clientX - steeringOrigin))
-    steeringOrigin = clientX - offset
-    const strength = Math.max(0, (Math.abs(offset) - 2) / (stickTravel - 2))
-    steering = Math.sign(offset) * strength * (0.65 + 0.35 * strength)
-    stick.style.setProperty('--stick-offset', `${offset}px`)
+    // Keep neutral at the initial touch point even when a drag goes past full lock.
+    const offset = Math.max(-fullSteeringTravel, Math.min(fullSteeringTravel, clientX - steeringOrigin))
+    const strength = Math.max(0, (Math.abs(offset) - deadZone) / (fullSteeringTravel - deadZone))
+    steering = strength === 0 ? 0 : Math.sign(offset) * strength * (0.45 + 0.55 * strength)
+    stick.style.setProperty('--stick-offset', `${offset * (thumbTravel / fullSteeringTravel)}px`)
     publish()
   }
 

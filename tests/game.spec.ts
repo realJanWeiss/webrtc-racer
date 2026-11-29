@@ -82,7 +82,7 @@ test('the production page loads at a subpath and defers the engine and lobby', a
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
-  test('waits for landscape and supports simultaneous steering and throttle', async ({ page }) => {
+  test('waits for landscape and keeps steering centered while holding throttle', async ({ page }) => {
     await page.goto('./')
     await page.locator('#start').tap()
     await expect(page.getByText('Dreh dein Handy')).toBeVisible()
@@ -102,16 +102,24 @@ test.describe('touch controls', () => {
     const gas = page.getByRole('button', { name: 'Gas geben' })
     const leftThumb = { ...await center(stick), id: 1 }
     const rightThumb = { ...await center(gas), id: 2 }
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [leftThumb, rightThumb] })
-    try {
+    const moveStick = async (distance: number, thumbOffset: string) => {
       await touch.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ ...leftThumb, x: leftThumb.x + 16 }, rightThumb],
+        touchPoints: [{ ...leftThumb, x: leftThumb.x + distance }, rightThumb],
       })
+      await expect.poll(() => stick.evaluate(node => node.style.getPropertyValue('--stick-offset'))).toBe(thumbOffset)
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [leftThumb, rightThumb] })
+    try {
+      await moveStick(16, '8px')
       await expect(stick).toHaveAttribute('data-held', '')
       await expect(gas).toHaveAttribute('data-held', '')
-      await expect.poll(() => stick.evaluate(node => node.style.getPropertyValue('--stick-offset'))).toBe('16px')
       await expect.poll(async () => Number(await page.locator('#speed').innerText())).toBeGreaterThan(10)
+      await moveStick(84, '28px')
+      await moveStick(60, '28px')
+      await moveStick(16, '8px')
+      await moveStick(0, '0px')
+      await moveStick(-16, '-8px')
     } finally {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
