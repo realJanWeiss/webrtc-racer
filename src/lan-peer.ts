@@ -1,9 +1,13 @@
-import { encodeLanMessage, type ClientMessage, type ServerMessage } from './lan-protocol'
+import { encodeLanMessage, wheelInvitePrefix, type ClientMessage, type ServerMessage, type WheelMessage } from './lan-protocol'
 import { answerInvite, createInvite, WebRtcPairingError, type WebRtcInvite, type WebRtcPairingOptions, type WebRtcPeer } from './webrtc-pairing'
 
 // The URL fragment travels between players and is never sent to the static host.
 export const invitePrefix = '#einladung='
 const replyPrefix = 'webrtc-racer1.'
+
+export function isWheelInvitation(url: string) {
+  return new URL(url.trim(), location.href).hash.startsWith(wheelInvitePrefix)
+}
 
 const pairingErrors: Record<WebRtcPairingError['code'], string> = {
   'invalid-invite': 'Dieser Link enthält keine gültige Einladung.',
@@ -46,18 +50,19 @@ export class LanPeer {
     }
   }
 
-  async invite() {
+  async invite(prefix = invitePrefix) {
     const invitation = await createInvite(this.options).catch(error => { throw localizePairingError(error) })
     this.invitation = invitation
     const url = new URL(location.href)
-    url.hash = invitePrefix + invitation.code
+    url.hash = prefix + invitation.code
     return url.href
   }
 
   async reply(text: string) {
     const { hash } = new URL(text.trim(), location.href)
-    if (!hash.startsWith(invitePrefix)) throw new Error(pairingErrors['invalid-invite'])
-    const answer = await answerInvite(hash.slice(invitePrefix.length), this.options).catch(error => {
+    const prefix = hash.startsWith(wheelInvitePrefix) ? wheelInvitePrefix : invitePrefix
+    if (!hash.startsWith(prefix)) throw new Error(pairingErrors['invalid-invite'])
+    const answer = await answerInvite(hash.slice(prefix.length), this.options).catch(error => {
       throw localizePairingError(error)
     })
     void answer.waitForPeer().then(peer => this.open(peer), () => {
@@ -83,7 +88,7 @@ export class LanPeer {
     this.open(peer)
   }
 
-  send(message: ClientMessage | ServerMessage) {
+  send(message: ClientMessage | ServerMessage | WheelMessage) {
     if (!this.peer) return
     const routine = message.type === 'snapshot' && message.sequence > 0 && message.phase !== 'finished'
     const result = this.peer.send(encodeLanMessage(message), routine ? 'unreliable' : 'reliable')

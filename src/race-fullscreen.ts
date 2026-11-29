@@ -13,7 +13,7 @@ export function createRaceFullscreen(stage: HTMLElement, touch: boolean) {
       return !document.fullscreenElement && canLockLandscape && document.fullscreenEnabled
     },
 
-    async enter() {
+    async enter(onLandscapeResult?: (locked: boolean) => void) {
       if (document.fullscreenEnabled && !document.fullscreenElement) {
         const entry = currentEntry = Symbol()
         try {
@@ -31,7 +31,9 @@ export function createRaceFullscreen(stage: HTMLElement, touch: boolean) {
       }
       if (canLockLandscape) {
         landscapeRequested = true
-        void orientation?.lock?.('landscape').catch(() => {})
+        void orientation?.lock?.('landscape').then(() => onLandscapeResult?.(true), () => onLandscapeResult?.(false))
+      } else {
+        onLandscapeResult?.(false)
       }
     },
 

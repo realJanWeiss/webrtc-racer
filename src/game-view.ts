@@ -15,6 +15,7 @@ export type GameView = {
   online: boolean
   starting: boolean
   canRotateFullscreen: boolean
+  wheel: 'unpaired' | 'connected' | 'disconnected'
 }
 
 export const initialGameView: GameView = {
@@ -25,4 +26,5 @@ export const initialGameView: GameView = {
   online: false,
   starting: false,
   canRotateFullscreen: false,
+  wheel: 'unpaired',
 }

@@ -21,6 +21,13 @@
 }
 .hud { padding: 22px 22px 0; display: flex; align-items: flex-start; justify-content: space-between; }
 .raceStats { display: flex; gap: 8px; }
+.controllerStatus {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 8px;
+  border: 1px solid #a9c8ff45; border-radius: 6px; background: #0b1327ed;
+  color: #a3f1d3; font-size: 12px; font-weight: 700;
+}
+.controllerStatus[data-wheel="disconnected"] { color: #ffd0bd; }
+.controllerStatus svg { width: 15px; height: 15px; }
 .stat, .mapBox {
   border: 1px solid #a9c8ff32;
   background: #0b1327ba;

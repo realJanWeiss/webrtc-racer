@@ -3,8 +3,9 @@
   background: #0d121f;
 }
 .topbarInner, .main { width: min(1320px, calc(100% - 88px)); margin-inline: auto; }
-.topbarInner { height: 67px; display: flex; align-items: center; justify-content: space-between; }
+.topbarInner { height: 67px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand { display: block; width: clamp(162px, 37vw, 222px); height: auto; }
+.headerActions { display: flex; gap: 8px; }
 
 .main { padding: 26px 0 20px; }
 
@@ -60,4 +61,8 @@
   .topbarInner, .main { width: calc(100% - 24px); }
   .topbarInner { height: 44px; }
   .main { padding-top: 8px; }
+}
+
+@media (max-width: 480px) {
+  .topbarInner { height: auto; padding-block: 10px; flex-direction: column; align-items: flex-start; gap: 8px; }
 }

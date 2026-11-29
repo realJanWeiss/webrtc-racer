@@ -8,6 +8,7 @@ const iconPaths = {
   pause: <path d="M9 5v14m6-14v14" />,
   clock: <><circle cx="12" cy="13" r="7.5" /><path d="M12 9v4l3 2M10 2h4m4 4 2-2" /></>,
   riders: <><circle cx="9" cy="7" r="3" /><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-16a3 3 0 0 1 0 6m1 4a4 4 0 0 1 3 4v2" /></>,
+  phone: <><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></>,
   check: <path d="m5 12 4 4L19 6" />,
   close: <path d="m6 6 12 12m0-12L6 18" />,
   fullscreen: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,

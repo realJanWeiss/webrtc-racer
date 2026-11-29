@@ -1,10 +1,11 @@
-import { defaultTrackId, riderSlots, type TrackId } from './game-config'
+import { defaultTrackId, riderSlots, type RacePhase, type TrackId } from './game-config'
 import { minimumPlayers, type Lobby } from './lan-protocol'
 
 export type PairingRole = 'host' | 'guest'
 export type PairingState =
   | { phase: 'menu' }
   | { phase: 'lobby' }
+  | { phase: 'wheel'; role: PairingRole }
   | { phase: 'connecting' }
   | { phase: 'guest-entry' | 'invite-error'; error?: string }
   | { phase: 'preparing'; role: PairingRole }
@@ -23,6 +24,8 @@ export type LanView = {
   status?: string
   track: TrackId
   starting: boolean
+  controllerOnly: boolean
+  wheelPhase: RacePhase
 }
 
 export const initialLanView: LanView = {
@@ -32,6 +35,8 @@ export const initialLanView: LanView = {
   pairingRevision: 0,
   track: defaultTrackId,
   starting: false,
+  controllerOnly: false,
+  wheelPhase: 'ready',
 }
 
 function canConfigureLobby(lobby?: Lobby): lobby is Lobby {

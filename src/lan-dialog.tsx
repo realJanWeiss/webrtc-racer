@@ -43,23 +43,27 @@ export function LanDialog({ ref, store, getSession }: LanSectionProps & {
 }
 
 function LanNavigation({ store, getSession }: LanSectionProps) {
+  const connectedWheel = useSyncExternalStore(store.subscribe, () => store.getSnapshot().pairing.phase === 'wheel')
+  const inLobby = useSyncExternalStore(store.subscribe, () => !!store.getSnapshot().lobby)
   const canCancel = useSyncExternalStore(store.subscribe, () => {
     const { open, pairing } = store.getSnapshot()
     return open && (pairing.phase === 'invite-error' || pairing.phase === 'connecting' ||
-      ('role' in pairing && pairing.role === 'host'))
+      ((pairing.phase === 'preparing' || pairing.phase === 'code') && pairing.role === 'host'))
   })
 
   return (
     <div className={styles.lanNav}>
       <button type="button" id="pair-cancel" hidden={!canCancel} onClick={() => getSession()?.pairing.cancelInvite()}>
-        <span aria-hidden="true">←</span> Zur Lobby
+        <span aria-hidden="true">←</span> {inLobby ? 'Zur Lobby' : 'Einladung abbrechen'}
       </button>
-      <button type="button" id="lan-leave" className={styles.lanLeave} onClick={() => void getSession()?.leave()}>Schließen <span aria-hidden="true">×</span></button>
+      <button type="button" id="lan-leave" className={styles.lanLeave} onClick={() => void getSession()?.leave()}>
+        {connectedWheel ? 'Verbindung trennen' : 'Schließen'} <span aria-hidden="true">×</span>
+      </button>
     </div>
   )
 }
 
-function LanDialogBody({ store, getSession }: LanSectionProps) {
+export function LanDialogBody({ store, getSession }: LanSectionProps) {
   const open = useSyncExternalStore(store.subscribe, () => store.getSnapshot().open)
 
   return (

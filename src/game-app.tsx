@@ -1,8 +1,9 @@
-import { createRef, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { tracks, type TrackId } from './game-config'
+import { createRef, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { isDrivingPhase, tracks, type TrackId } from './game-config'
 import type { GameController } from './game-controller'
 import { initialGameView, initialRaceHud, type GameView } from './game-view'
 import { LanDialog } from './lan-dialog'
+import { wheelInvitePrefix } from './lan-protocol'
 import { initialLanView } from './lan-view'
 import { RaceStage } from './race-stage'
 import { HelpDialog } from './help-dialog'
@@ -12,7 +13,16 @@ import { Icon } from './ui/icon'
 import { createViewStore, type ViewStore } from './view-store'
 import styles from './game-app.module.css'
 
+const PhoneControllerPage = lazy(() => import('./phone-controller-page'))
+
 export function GameApp() {
+  if (location.hash.startsWith(wheelInvitePrefix)) {
+    return <Suspense fallback={<main role="status">Handy-Lenkrad wird geladen …</main>}><PhoneControllerPage /></Suspense>
+  }
+  return <RaceApp />
+}
+
+function RaceApp() {
   const [gameView] = useState(() => createViewStore(initialGameView))
   const [hud] = useState(() => createViewStore(initialRaceHud))
   const [lanView] = useState(() => createViewStore(initialLanView))
@@ -83,12 +93,7 @@ export function GameApp() {
       <header className={styles.topbar}>
         <div className={styles.topbarInner}>
           <img className={styles.brand} src={`${import.meta.env.BASE_URL}webrtc-racer.svg`} width={246} height={44} alt="WebRTC racer" />
-          <OutlineButton id="help" onClick={() => {
-            if (game.current) game.current.showHelp()
-            else help.current?.showModal()
-          }}>
-            <Icon name="keyboard" /><span>Steuerung</span>
-          </OutlineButton>
+          <HeaderActions gameView={gameView} getGame={getGame} help={help} />
         </div>
       </header>
       <main className={styles.main}>
@@ -102,6 +107,32 @@ export function GameApp() {
         if (gameView.getSnapshot().race.phase === 'paused') continueButton.current?.focus({ preventScroll: true })
       }} />
     </>
+  )
+}
+
+function HeaderActions({ gameView, getGame, help }: {
+  gameView: ViewStore<GameView>
+  getGame: () => GameController | undefined
+  help: RefObject<HTMLDialogElement | null>
+}) {
+  const canPair = useSyncExternalStore(gameView.subscribe, () => {
+    const { status, starting, online, race } = gameView.getSnapshot()
+    return status === 'ready' && !starting && !online && !isDrivingPhase(race.phase)
+  })
+
+  return (
+    <div className={styles.headerActions}>
+      <OutlineButton id="wheel" disabled={!canPair} onClick={() => getGame()?.lan.openWheel()}>
+        <Icon name="phone" /><span>Handy als Lenkrad</span>
+      </OutlineButton>
+      <OutlineButton id="help" onClick={() => {
+        const game = getGame()
+        if (game) game.showHelp()
+        else help.current?.showModal()
+      }}>
+        <Icon name="keyboard" /><span>Steuerung</span>
+      </OutlineButton>
+    </div>
   )
 }
 

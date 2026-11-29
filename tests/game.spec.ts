@@ -232,6 +232,150 @@ async function center(locator: Locator) {
   return { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) }
 }
 
+test('a paired phone sends tilt and pedals to the single-player race', async ({ page: host, browser, baseURL }) => {
+  await host.setViewportSize({ width: 820, height: 510 })
+  await host.addInitScript(() => {
+    // Keep the software-rendered race at the test viewport size.
+    Element.prototype.requestFullscreen = async () => { throw new DOMException('Unavailable', 'NotAllowedError') }
+    const arc = CanvasRenderingContext2D.prototype.arc
+    CanvasRenderingContext2D.prototype.arc = function (x, y, radius, start, end, counterclockwise) {
+      if (this.canvas.id === 'map' && radius === 5.4) Reflect.set(window, 'playerMapY', y)
+      arc.call(this, x, y, radius, start, end, counterclockwise)
+    }
+  })
+  const phoneContext = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } })
+  try {
+    await phoneContext.addInitScript(() => {
+      let fullscreen: Element | null = null
+      Object.defineProperty(document, 'fullscreenElement', { get: () => fullscreen })
+      Element.prototype.requestFullscreen = async function () {
+        if (!navigator.userActivation.isActive) throw new DOMException('Activation required', 'NotAllowedError')
+        fullscreen = this
+        document.dispatchEvent(new Event('fullscreenchange'))
+      }
+      document.exitFullscreen = async () => {
+        fullscreen = null
+        document.dispatchEvent(new Event('fullscreenchange'))
+      }
+      Object.defineProperty(screen.orientation, 'lock', { value: async (mode: string) => {
+        performance.mark(`orientation-lock-${mode}`)
+      } })
+      Object.defineProperty(DeviceOrientationEvent, 'requestPermission', {
+        value: async () => navigator.userActivation.isActive ? 'granted' : 'denied',
+      })
+      const send = RTCDataChannel.prototype.send
+      RTCDataChannel.prototype.send = function (data: string) {
+        const message = JSON.parse(data)
+        if (message.type === 'input') {
+          if (Reflect.get(window, 'dropWheelInput')) return
+          Reflect.set(window, 'wheelControls', message.controls)
+        }
+        send.call(this, data)
+      }
+    })
+    await host.goto('./')
+    const header = host.getByRole('banner')
+    await expect(header.getByRole('button', { name: 'Steuerung' })).toBeVisible()
+    await header.getByRole('button', { name: 'Handy als Lenkrad' }).click()
+    await expect(host.getByRole('heading', { name: 'Handy als Lenkrad verbinden' })).toBeVisible()
+    await host.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: async () => { throw new Error('Clipboard unavailable') } })
+    })
+    await host.getByText('Ohne Kamera verbinden').click()
+    await host.getByRole('button', { name: 'Link kopieren' }).click()
+    const invitation = await host.getByRole('textbox', { name: 'Einladungslink zum Kopieren' }).inputValue()
+    const phone = await phoneContext.newPage()
+    await phone.goto(invitation)
+    await phone.getByRole('button', { name: /Als Lenkrad verbinden/ }).tap()
+    await expect(stage(phone)).toHaveCount(0)
+    await expect(phone.getByRole('heading', { name: 'Strecke wählen' })).toHaveCount(0)
+    const replyQr = phone.getByRole('img', { name: 'QR-Code mit Antwort' })
+    await expect(replyQr).toBeVisible()
+    const reply = await replyQr.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL())
+
+    await host.bringToFront()
+    const camera = await useQrCamera(host, reply)
+    await host.getByRole('button', { name: 'Antwort scannen' }).click()
+    await expect(host.getByRole('heading', { name: 'Handy verbunden' })).toBeVisible()
+    await camera.dispose()
+    await expect(host.locator('#lan-roster li')).toHaveCount(0)
+
+    const gas = phone.getByRole('button', { name: 'Gas', exact: true })
+    const brake = phone.getByRole('button', { name: 'Bremse', exact: true })
+    await expect(gas).toBeHidden()
+    await phone.getByRole('button', { name: 'Bewegungssteuerung aktivieren' }).tap()
+    await expect(host.locator('#lan-dialog')).toBeHidden()
+    await expect.poll(() => phone.evaluate(() => document.fullscreenElement?.getAttribute('aria-labelledby'))).toBe('lan-title')
+    await expect.poll(() => phone.evaluate(() => performance.getEntriesByName('orientation-lock-landscape').length)).toBe(1)
+    await phone.setViewportSize({ width: 844, height: 390 })
+    await expect.poll(() => phone.evaluate(() => matchMedia('(orientation: landscape)').matches)).toBe(true)
+    const tilt = (gamma: number) => phone.evaluate(gamma => {
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 55, gamma }))
+    }, gamma)
+    const phoneControls = () => phone.evaluate(() => Reflect.get(window, 'wheelControls'))
+    await phone.evaluate(async () => {
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 55, gamma: 50 }))
+      await new Promise(resolve => setTimeout(resolve, 100))
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 55, gamma: 0 }))
+    })
+    await expect(async () => {
+      await tilt(0)
+      await expect(gas).toBeEnabled({ timeout: 750 })
+    }).toPass({ timeout: 5000 })
+    await tilt(-50)
+    await expect.poll(async () => (await phoneControls())?.steering).toBeLessThan(-0.5)
+    await tilt(50)
+    await expect.poll(async () => (await phoneControls()).steering).toBeGreaterThan(0.5)
+    await phone.getByRole('button', { name: 'Lenkrad zentrieren' }).tap()
+    await expect.poll(async () => (await phoneControls()).steering).toBe(0)
+
+    await host.bringToFront()
+    const connected = host.getByText('Handy verbunden', { exact: true })
+    await expect(connected).toBeVisible()
+    await host.getByRole('button', { name: 'Einzelrennen' }).click()
+    await expect(stage(host)).toHaveAttribute('data-phase', 'racing', { timeout: 20_000 })
+    await expect(connected).toBeVisible()
+    const pause = phone.getByRole('button', { name: 'Rennen pausieren' })
+    const [left, middle, right] = await Promise.all([center(brake), center(pause), center(gas)])
+    expect([left.x, middle.x, right.x]).toEqual([211, 422, 633])
+    expect([left.y, middle.y, right.y]).toEqual([195, 195, 195])
+    const touch = await phoneContext.newCDPSession(phone)
+    const speed = async () => Number(await host.locator('#speed').innerText())
+    await tilt(50)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await center(gas)] })
+    await expect.poll(speed).toBeGreaterThan(20)
+    const mapY = () => host.evaluate(() => Reflect.get(window, 'playerMapY') as number)
+    const straightY = await mapY()
+    await tilt(-50)
+    await expect.poll(mapY).toBeGreaterThan(straightY + 2)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(phoneControls).toMatchObject({ gas: false, brake: false })
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [await center(brake)],
+    })
+    await expect.poll(phoneControls).toMatchObject({ gas: false, brake: true })
+    await expect.poll(speed).toBeLessThan(5)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+
+    await pause.tap()
+    await expect(stage(host)).toHaveAttribute('data-phase', 'paused')
+    await phone.getByRole('button', { name: 'Rennen fortsetzen' }).tap()
+    await expect(stage(host)).toHaveAttribute('data-phase', 'racing')
+    await phone.evaluate(() => Reflect.set(window, 'dropWheelInput', true))
+    await expect(stage(host)).toHaveAttribute('data-phase', 'paused')
+    await expect(host.getByText('Die Verbindung zum Handy wurde unterbrochen. Das Rennen ist pausiert.')).toBeVisible()
+    await expect(phone.getByText(/Scanne auf dem Spielbildschirm einen neuen QR-Code/)).toBeVisible()
+    await host.getByRole('button', { name: 'Handy erneut verbinden' }).click()
+    await expect(host.getByRole('heading', { name: 'Handy als Lenkrad verbinden' })).toBeVisible()
+    await host.getByRole('button', { name: /Schließen/ }).click()
+    await expect(stage(host)).toHaveAttribute('data-phase', 'paused')
+    await host.getByRole('button', { name: 'Ohne Handy weiterfahren' }).click()
+    await expect(stage(host)).toHaveAttribute('data-phase', 'racing')
+  } finally {
+    await phoneContext.close()
+  }
+})
+
 async function useQrCamera(page: Page, imageUrl: string) {
   return page.evaluateHandle(async url => {
     const picture = new Image()

@@ -1,9 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react'
 import { isDrivingPhase, isTrackId, riderSlots, tracks } from './game-config'
+import { isWheelInvitation } from './lan-peer'
 import { minimumPlayers, type Lobby } from './lan-protocol'
 import type { LanSession } from './lan-session'
 import { canInviteLanRider, canStartLanRace, pairingError, type LanView, type PairingRole, type PairingState } from './lan-view'
 import { scanQrCode } from './qr-camera'
+import { PhoneWheel } from './phone-wheel'
 import { OutlineButton, PlainButton, PlayButton, PrimaryButton } from './ui/buttons'
 import { DialogHeading } from './ui/dialog'
 import { RaceActions } from './ui/race-actions'
@@ -30,7 +32,7 @@ function lobbyStatus(lobby: Lobby) {
   return `${players.length} von ${riderSlots.length} Fahrerplätzen belegt. ${message}`
 }
 
-type PairingScreenState = Exclude<PairingState, { phase: 'menu' | 'lobby' }>
+type PairingScreenState = Exclude<PairingState, { phase: 'menu' | 'lobby' | 'wheel' }>
 
 type SessionLookup = () => LanSession | undefined
 
@@ -44,17 +46,45 @@ export default function LanDialogContent({ store, getSession }: { store: ViewSto
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { pairing, lobby, invitation } = view
   const { phase } = pairing
+  if (phase === 'wheel') {
+    const session = getSession()
+    if (!session) return null
+    if (pairing.role === 'guest') return <PhoneWheel session={session} phase={view.wheelPhase} />
+    return (
+      <>
+        <DialogHeading id="lan-title" title="Handy verbunden" />
+        <p className={styles.lanStatus} role="status">
+          {view.wheelPhase === 'paused'
+            ? 'Aktiviere die Bewegungssteuerung auf deinem Handy. Danach kannst du das Rennen fortsetzen.'
+            : 'Aktiviere die Bewegungssteuerung auf deinem Handy und starte hier ein Einzelrennen.'}
+        </p>
+        <OutlineButton onClick={() => session.closeWheelDialog()}>
+          {view.wheelPhase === 'paused' ? 'Zurück zum Rennen' : 'Zur Streckenauswahl'}
+        </OutlineButton>
+      </>
+    )
+  }
   if (phase !== 'menu' && phase !== 'lobby') {
     return <PairingScreen key={view.pairingRevision} state={pairing} supported={view.supported} getSession={getSession} />
   }
 
+  if (view.controllerOnly && !invitation) {
+    return (
+      <>
+        <DialogHeading id="lan-title" title="Handy-Lenkrad" />
+        <p className={styles.lanStatus} role="status">{view.status} Scanne auf dem Spielbildschirm einen neuen QR-Code.</p>
+      </>
+    )
+  }
   const canStart = canStartLanRace(lobby)
+  const wheelInvite = !!invitation && isWheelInvitation(invitation)
   const status = !view.supported ? unsupported : view.status ??
-    (invitation ? acceptInvitation : lobby ? lobbyStatus(lobby) : initialStatus)
+    (wheelInvite ? 'Verbinde dieses Gerät als Lenkrad mit dem Spielbildschirm.'
+      : invitation ? acceptInvitation : lobby ? lobbyStatus(lobby) : initialStatus)
 
   return (
     <>
-      <DialogHeading id="lan-title" title={phase === 'menu' ? 'LAN-Multiplayer' : 'Rennlobby'} />
+      <DialogHeading id="lan-title" title={wheelInvite ? 'Handy-Lenkrad verbinden' : phase === 'menu' ? 'LAN-Multiplayer' : 'Rennlobby'} />
       <p id="lan-status" className={styles.lanStatus} role="status">{status}</p>
       <ul id="lan-roster" className={styles.lanRoster} aria-label="Verbundene Fahrer" hidden={!lobby}>
         {lobby?.players.map(slot => (
@@ -69,8 +99,9 @@ export default function LanDialogContent({ store, getSession }: { store: ViewSto
             <PairingChoice id="pair-host" label="Spiel erstellen" hidden={!!invitation} onClick={() => getSession()?.pairing.hostGame()}>
               Freunde einladen und die Strecke wählen
             </PairingChoice>
-            <PairingChoice id="pair-join" label="Spiel beitreten" onClick={() => getSession()?.joinFromButton()}>
-              Eine Einladung scannen oder öffnen
+            <PairingChoice id="pair-join" label={wheelInvite ? 'Als Lenkrad verbinden' : 'Spiel beitreten'}
+              onClick={() => getSession()?.joinFromButton()}>
+              {wheelInvite ? 'Antwortcode für den Spielbildschirm erstellen' : 'Eine Einladung scannen oder öffnen'}
             </PairingChoice>
           </div>
         )}
@@ -172,16 +203,16 @@ const PairingScreen = memo(function PairingScreen({ state, supported, getSession
 
   async function submit(value: string) {
     if (request.current) return
-    const pairing = getSession()?.pairing
-    if (!pairing) return
+    const session = getSession()
+    if (!session) return
     stopScanning()
     setScreen(before => before.kind === 'scanning' && before.preview ? { kind: 'scanning', preview: false } : before)
     const current = new AbortController()
     request.current = current
     setBusy(true)
     try {
-      if (isHost) await pairing.accept(value)
-      else await pairing.join(value)
+      if (isHost) await session.pairing.accept(value)
+      else await session.join(value)
     } catch (failure) {
       if (current.signal.aborted) return
       setScreen({ kind: 'entry', error: pairingError(failure) })
@@ -299,6 +330,12 @@ function describePairing(state: PairingScreenState, screen: CodeScreen): { title
   }
   if (state.phase === 'guest-entry') {
     return { title: 'Einladung öffnen', step: pairingStep('guest', 1), hint: 'Scanne den QR-Code auf dem Bildschirm des Gastgebers.' }
+  }
+  if (state.phase === 'code' && state.role === 'host' && isWheelInvitation(state.text)) {
+    return {
+      title: 'Handy als Lenkrad verbinden', step: pairingStep('host', 1),
+      hint: 'Scanne den QR-Code mit deinem Handy und öffne den Link. Scanne danach den Antwortcode vom Handy.',
+    }
   }
   return host ? {
     title: 'Einladung zeigen', step: pairingStep('host', 1),

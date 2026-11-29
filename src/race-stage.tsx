@@ -122,9 +122,12 @@ export function RaceStage({ gameView, hud, nodes, getGame, returnToTracks }: {
       <canvas id="world" className={styles.world} ref={nodes.canvas} aria-label="3D-Ansicht des Rennens" />
       <div className={styles.screenShade} />
       <div className={styles.hud}>
-        <div className={styles.raceStats}>
-          <RacePosition hud={hud} />
-          <RaceLap hud={hud} />
+        <div>
+          <div className={styles.raceStats}>
+            <RacePosition hud={hud} />
+            <RaceLap hud={hud} />
+          </div>
+          <ControllerIndicator gameView={gameView} />
         </div>
         <div className={styles.mapBox}>
           <canvas id="map" className={styles.map} ref={nodes.map} width={222} height={144} aria-label="Streckenkarte" />
@@ -224,6 +227,15 @@ function RaceIntro({ gameView, getGame }: RaceControlsProps) {
   )
 }
 
+function ControllerIndicator({ gameView }: Pick<RaceControlsProps, 'gameView'>) {
+  const wheel = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().wheel)
+  return (
+    <div className={styles.controllerStatus} data-wheel={wheel} role="status" hidden={wheel === 'unpaired'}>
+      <Icon name="phone" /> {wheel === 'connected' ? 'Handy verbunden' : 'Handy getrennt'}
+    </div>
+  )
+}
+
 function DrivingActions({ gameView, getGame }: RaceControlsProps) {
   const mode = useSyncExternalStore(gameView.subscribe, () => {
     const { race, online } = gameView.getSnapshot()
@@ -264,19 +276,27 @@ function RaceOverlay({ gameView, hud, continueButton, getGame, returnToTracks }:
   const finished = phase === 'finished'
   const online = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().online)
   const starting = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().starting)
+  const disconnected = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().wheel === 'disconnected') &&
+    phase === 'paused'
   const resultTrack = useSyncExternalStore(gameView.subscribe, () => finished ? gameView.getSnapshot().track : undefined)
 
   return (
     <StageOverlay id="overlay" hidden={!phase}>
       <div id="overlay-label" className={styles.trackType}>{finished ? 'Ziel erreicht' : 'Rennen pausiert'}</div>
       {resultTrack === undefined ? (
-        <h2 id="overlay-title">Pause</h2>
+        <h2 id="overlay-title">{disconnected ? 'Handy getrennt' : 'Pause'}</h2>
       ) : (
         <RaceResult hud={hud} track={resultTrack} />
       )}
+      {disconnected && (
+        <>
+          <p role="status">Die Verbindung zum Handy wurde unterbrochen. Das Rennen ist pausiert.</p>
+          <OutlineButton onClick={() => getGame()?.lan.openWheel()}>Handy erneut verbinden</OutlineButton>
+        </>
+      )}
       <PlayButton id="continue" className={styles.continueButton} ref={continueButton}
         disabled={starting} onClick={() => getGame()?.continueRace()}>
-        {online ? 'Zur LAN-Lobby' : finished ? 'Nochmal fahren' : 'Weiterfahren'}
+        {online ? 'Zur LAN-Lobby' : finished ? 'Nochmal fahren' : disconnected ? 'Ohne Handy weiterfahren' : 'Weiterfahren'}
       </PlayButton>
       <PlainButton id="return" onClick={returnToTracks}>
         {online ? 'LAN-Spiel verlassen' : 'Zur Streckenauswahl'}

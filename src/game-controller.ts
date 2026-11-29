@@ -41,7 +41,7 @@ export class GameController {
     this.display = new RaceDisplay(elements.stage)
     this.minimap = new Minimap(elements.map)
     const { signal } = this.lifecycle
-    this.lan = new LanSession(elements.lobby, this.display, {
+    this.lan = new LanSession(lanView, { dialog: elements.lobby, display: this.display, events: {
       prepareLobby: () => {
         if (!this.race) return
         this.race.setPortrait(this.display.portrait.matches)
@@ -61,7 +61,19 @@ export class GameController {
         this.resetTouch()
         this.selectTrack(this.view.track)
       },
-    }, lanView)
+      wheelConnection: connected => {
+        this.update({ wheel: connected ? 'connected' : 'disconnected' })
+        if (connected) this.lan.sendWheelPhase(this.phase)
+        else this.blur()
+      },
+      wheelPause: paused => {
+        if (paused && isDrivingPhase(this.phase)) this.pause()
+        else if (!paused && this.phase === 'paused' && !elements.help.open && !elements.lobby.open) {
+          this.race?.togglePause()
+          this.display.focus()
+        }
+      },
+    } })
     this.resetTouch = bindTouchControls(
       elements.stick,
       elements.pedals,
@@ -81,7 +93,8 @@ export class GameController {
 
   mount() {
     try {
-      this.race = new Race(this.elements.canvas, this.view.track, state => this.publishRace(state))
+      this.race = new Race(this.elements.canvas, this.view.track, state => this.publishRace(state),
+        () => this.lan.readWheelControls())
       const thumbnails = this.race.thumbnails()
       this.race.run()
       this.update({ thumbnails, status: 'ready', canRotateFullscreen: this.display.fullscreen.canRotate })
@@ -108,6 +121,7 @@ export class GameController {
     await this.display.fullscreen.enter()
     if (this.lifecycle.signal.aborted) return
     this.update({ starting: false })
+    if (this.view.wheel === 'disconnected') this.update({ wheel: 'unpaired' })
     race.start(this.display.portrait.matches)
     this.display.focus()
   }
@@ -120,6 +134,7 @@ export class GameController {
     if (this.lan.inRace) this.lan.returnToLobby()
     else if (this.phase === 'finished') void this.start()
     else {
+      if (this.view.wheel === 'disconnected') this.update({ wheel: 'unpaired' })
       this.race?.togglePause()
       this.fullscreen()
     }
@@ -187,6 +202,7 @@ export class GameController {
     } else if (online !== this.view.online) {
       this.update({ online })
     }
+    if (phase !== previous.phase && this.view.wheel === 'connected') this.lan.sendWheelPhase(phase)
   }
 
   private bindEvents() {
@@ -206,6 +222,7 @@ export class GameController {
       if (help.open || lobby.open || this.view.race.waitingForLandscape) return
       if (!this.lan.inRace && event.key === 'Escape' && !event.repeat && (isDrivingPhase(this.phase) || this.phase === 'paused')) {
         event.preventDefault()
+        if (this.phase === 'paused' && this.view.wheel === 'disconnected') this.update({ wheel: 'unpaired' })
         this.race?.togglePause()
         if (this.phase !== 'paused') this.display.focus()
       }

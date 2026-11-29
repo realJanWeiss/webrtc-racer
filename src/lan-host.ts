@@ -1,4 +1,4 @@
-import { minimumPlayers, snapshotInterval, type ClientMessage, type Lobby, type ServerMessage, type Snapshot } from './lan-protocol.ts'
+import { minimumPlayers, snapshotInterval, validateControls, type ClientMessage, type Lobby, type ServerMessage, type Snapshot } from './lan-protocol.ts'
 import { physicsStep, type Controls } from './physics.ts'
 import { createRoute } from './route.ts'
 import { defaultTrackId, isDrivingPhase, isTrackId, primaryRiderSlot, riderSlots, tracksById } from './game-config.ts'
@@ -57,9 +57,9 @@ export class LanHost {
       this.snapshot()
       this.timer = window.setInterval(() => this.tick(), physicsStep * 1000)
     } else if (message?.type === 'input' && isDrivingPhase(this.phase)) {
-      const { steering, gas, brake } = message.controls ?? {}
-      if (!Number.isFinite(steering) || typeof gas !== 'boolean' || typeof brake !== 'boolean') return
-      this.inputs.set(slot, { steering: Math.max(-1, Math.min(1, steering)), gas, brake })
+      const controls = validateControls(message.controls)
+      if (!controls) return
+      this.inputs.set(slot, controls)
       player.inputAt = performance.now()
     }
   }

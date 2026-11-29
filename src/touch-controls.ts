@@ -11,18 +11,13 @@ export function bindTouchControls(
   signal: AbortSignal,
 ) {
   const listenerOptions = { signal }
-  const pedalButtons = [...pedals.querySelectorAll<HTMLButtonElement>('button[data-key]')]
-  const pedalPointers = new Map<number, string | undefined>()
+  let pedalState = { gas: false, brake: false }
   let steeringPointer: number | undefined
   let steeringOrigin = 0
   let steering = 0
 
   function publish() {
-    const pressed = new Set(pedalPointers.values())
-    for (const button of pedalButtons) {
-      button.toggleAttribute('data-held', pressed.has(button.dataset.key))
-    }
-    onChange({ steering, gas: pressed.has('ArrowUp'), brake: pressed.has('ArrowDown') })
+    onChange({ steering, ...pedalState })
   }
 
   function moveSteering(clientX: number) {
@@ -62,34 +57,60 @@ export function bindTouchControls(
     }, listenerOptions)
   }
 
+  stick.addEventListener('contextmenu', event => event.preventDefault(), listenerOptions)
+  const resetPedals = bindPedals(pedals, canDrive, state => {
+    pedalState = state
+    publish()
+  }, signal)
+
+  return function reset() {
+    resetSteering()
+    resetPedals()
+  }
+}
+
+export function bindPedals(
+  pedals: HTMLElement,
+  canDrive: () => boolean,
+  onChange: (controls: Pick<Controls, 'gas' | 'brake'>) => void,
+  signal: AbortSignal,
+) {
+  const listenerOptions = { signal }
+  const buttons = [...pedals.querySelectorAll<HTMLButtonElement>('button[data-key]')]
+  const pointers = new Map<number, string | undefined>()
+
+  function publish() {
+    const pressed = new Set(pointers.values())
+    for (const button of buttons) button.toggleAttribute('data-held', pressed.has(button.dataset.key))
+    onChange({ gas: pressed.has('ArrowUp'), brake: pressed.has('ArrowDown') })
+  }
+
   pedals.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !canDrive()) return
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-key]')
     if (!button) return
     event.preventDefault()
     pedals.setPointerCapture(event.pointerId)
-    pedalPointers.set(event.pointerId, button.dataset.key)
+    pointers.set(event.pointerId, button.dataset.key)
     publish()
   }, listenerOptions)
   pedals.addEventListener('pointermove', event => {
-    if (!pedalPointers.has(event.pointerId)) return
+    if (!pointers.has(event.pointerId)) return
     const button = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>('[data-key]')
     const key = button && pedals.contains(button) ? button.dataset.key : undefined
-    if (key === pedalPointers.get(event.pointerId)) return
-    pedalPointers.set(event.pointerId, key)
+    if (key === pointers.get(event.pointerId)) return
+    pointers.set(event.pointerId, key)
     publish()
   }, listenerOptions)
   for (const type of releaseEvents) {
     pedals.addEventListener(type, event => {
-      if (pedalPointers.delete(event.pointerId)) publish()
+      if (pointers.delete(event.pointerId)) publish()
     }, listenerOptions)
   }
-  stick.addEventListener('contextmenu', event => event.preventDefault(), listenerOptions)
   pedals.addEventListener('contextmenu', event => event.preventDefault(), listenerOptions)
 
   return function reset() {
-    resetSteering()
-    pedalPointers.clear()
+    pointers.clear()
     publish()
   }
 }
