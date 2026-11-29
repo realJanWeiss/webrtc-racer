@@ -1,5 +1,5 @@
 import { LanHost } from './lan-host'
-import { LanPeer, readInvite } from './lan-peer'
+import { LanPeer } from './lan-peer'
 import { primaryRiderSlot } from './game-config'
 import { decodeLanMessage, type ClientMessage, type ServerMessage } from './lan-protocol'
 import { lanFailure, pairingError, type PairingState } from './lan-view'
@@ -79,7 +79,6 @@ export class LanPairing {
     this.events.change({ phase: 'preparing', role: 'guest' })
     let peer: LanPeer | undefined
     try {
-      const { id, offer } = readInvite(text)
       const host = new LanPeer({
         open: () => {
           if (this.pending !== host) return
@@ -98,9 +97,9 @@ export class LanPairing {
             : 'Verbindung nicht zustande gekommen. Prüfe das lokale Netzwerk und lass dir eine neue Einladung zeigen.'
           this.events.lost(reason)
         },
-      }, id)
+      })
       this.pending = peer = host
-      const reply = await host.reply(offer)
+      const reply = await host.reply(text)
       if (this.pending === host) this.events.change({ phase: 'code', role: 'guest', text: reply })
     } catch (error) {
       if (this.pending !== peer) return
@@ -113,8 +112,9 @@ export class LanPairing {
     const peer = this.pending
     if (!this.host || !peer) return
     try {
-      await peer.accept(text)
-      if (this.pending === peer) this.events.change({ phase: 'connecting' })
+      await peer.accept(text, () => {
+        if (this.pending === peer) this.events.change({ phase: 'connecting' })
+      })
     } catch (error) {
       if (this.pending === peer) throw error
     }
