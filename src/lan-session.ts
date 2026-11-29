@@ -1,7 +1,6 @@
 import { isDrivingPhase, type RacePhase, type TrackId } from './game-config'
 import { LanPairing } from './lan-pairing'
-import { invitePrefix, isWheelInvitation } from './lan-peer'
-import { wheelInvitePrefix, type ServerMessage, type Snapshot } from './lan-protocol'
+import { invitePrefix, wheelInvitePrefix, type ServerMessage, type Snapshot } from './lan-protocol'
 import { canInviteLanRider, canStartLanRace, type LanView } from './lan-view'
 import type { Controls } from './physics'
 import type { RaceDisplay } from './race-display'
@@ -19,7 +18,7 @@ type RaceEvents = {
 }
 
 export class LanSession {
-  private readonly race?: { dialog: HTMLDialogElement; display: RaceDisplay; events: RaceEvents }
+  private readonly race?: { dialog?: HTMLDialogElement; display: RaceDisplay; events: RaceEvents }
   private readonly lanView: ViewStore<LanView>
   private readonly timer: number
   readonly pairing: LanPairing
@@ -36,8 +35,8 @@ export class LanSession {
       receive: message => this.receive(message),
       change: pairing => this.update({ pairing, pairingRevision: this.view.pairingRevision + 1 }),
       lost: status => {
-        void this.leave()
-        this.open(status)
+        void this.leave(status)
+        if (!this.view.guestOnly) this.open(status)
       },
       wheelInput: controls => {
         this.wheelInput = controls ? { controls, receivedAt: performance.now() } : undefined
@@ -84,7 +83,7 @@ export class LanSession {
       typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined'
     this.update({ open: true, track: track ?? this.view.track, supported, status: status ?? this.view.status })
     const dialog = this.race?.dialog
-    if (dialog && !dialog.open) dialog.showModal()
+    if (!this.view.guestOnly && dialog && !dialog.open) dialog.showModal()
     return supported
   }
 
@@ -97,7 +96,6 @@ export class LanSession {
     const wheel = location.hash.startsWith(wheelInvitePrefix)
     if ((!wheel && !location.hash.startsWith(invitePrefix)) || !this.open()) return
     const invitation = location.href
-    if (!wheel) history.replaceState(history.state, '', location.pathname + location.search)
     if (wheel || this.race?.display.touch.matches) this.update({ invitation })
     else void this.pairing.join(invitation)
   }
@@ -111,7 +109,7 @@ export class LanSession {
 
   closeWheelDialog() {
     this.update({ open: false })
-    this.race?.dialog.close()
+    this.race?.dialog?.close()
   }
 
   readWheelControls() {
@@ -140,15 +138,24 @@ export class LanSession {
   }
 
   join(text: string) {
-    const wheel = isWheelInvitation(text)
+    const inviteUrl = new URL(location.href)
+    const { hash } = new URL(text.trim(), inviteUrl)
+    const wheel = hash.startsWith(wheelInvitePrefix)
     if (!this.race && !wheel) throw new Error('Öffne eine Einladung für das Handy-Lenkrad.')
     if (this.race && wheel) {
-      const controllerUrl = new URL(location.href)
-      controllerUrl.hash = new URL(text.trim(), controllerUrl).hash
+      inviteUrl.hash = hash
       // Loading the controller page drops the race view and the 3D renderer.
-      history.replaceState(history.state, '', controllerUrl)
+      history.replaceState(history.state, '', inviteUrl)
       location.reload()
       return
+    }
+    if (hash.startsWith(invitePrefix)) {
+      if (!this.view.guestOnly) {
+        this.race?.dialog?.close()
+        this.update({ guestOnly: true })
+      }
+      inviteUrl.hash = hash
+      history.replaceState(history.state, '', inviteUrl)
     }
     return this.pairing.join(text)
   }
@@ -172,20 +179,24 @@ export class LanSession {
 
   returnToLobby() {
     this.update({ open: true })
+    if (this.view.guestOnly) {
+      void this.race?.display.fullscreen.exit()
+      return
+    }
     const dialog = this.race?.dialog
     if (dialog && !dialog.open) dialog.showModal()
   }
 
-  leave() {
+  leave(status?: string) {
     const exitFullscreen = this.inRace || !!this.startRequest
     this.startRequest = undefined
     this.pairing.close()
-    const { controllerOnly } = this.view
+    const { controllerOnly, guestOnly } = this.view
     this.update({
-      open: controllerOnly, lobby: undefined, invitation: undefined, starting: false, wheelPhase: 'ready',
-      status: controllerOnly ? 'Verbindung getrennt.' : undefined,
+      open: controllerOnly || guestOnly, lobby: undefined, invitation: undefined, starting: false, wheelPhase: 'ready',
+      status: guestOnly || controllerOnly ? status ?? 'Verbindung getrennt.' : undefined,
     })
-    this.race?.dialog.close()
+    this.race?.dialog?.close()
     if (this.inRace) {
       this.raceId = undefined
       this.race?.events.leaveRace()
@@ -199,7 +210,7 @@ export class LanSession {
     this.update({ starting: true })
     await this.race.display.fullscreen.enter()
     if (this.startRequest !== request) return
-    if (this.race.dialog.open && canStartLanRace(this.view.lobby)) {
+    if (this.race.dialog?.open && canStartLanRace(this.view.lobby)) {
       this.pairing.send({ type: 'start', track: this.view.track })
     }
     this.startRequest = undefined
@@ -211,7 +222,7 @@ export class LanSession {
     this.startRequest = undefined
     window.clearInterval(this.timer)
     this.pairing.close()
-    this.race?.dialog.close()
+    this.race?.dialog?.close()
   }
 
   private receive(message: ServerMessage) {
@@ -225,18 +236,19 @@ export class LanSession {
     if (!lobby || (this.raceId !== undefined && message.race < this.raceId)) return
 
     const starting = this.raceId !== message.race
+    const showingGuestStage = this.view.guestOnly && (this.view.open || !this.inRace)
     if (starting) {
       this.raceId = message.race
       this.update({ open: false, starting: false })
       events.startRace(message.track)
-      dialog.close()
-      if (this.keepsFullscreen && isDrivingPhase(message.phase) && !document.fullscreenElement) {
+      dialog?.close()
+      if (!showingGuestStage && this.keepsFullscreen && isDrivingPhase(message.phase) && !document.fullscreenElement) {
         // A remote start may lack user activation. The race screen offers a fullscreen button.
         void display.fullscreen.enter()
       }
     }
     events.applySnapshot(message, lobby.slot)
-    if (starting) display.focus()
+    if (starting && !showingGuestStage) display.focus()
   }
 
   private update(patch: Partial<LanView>) {

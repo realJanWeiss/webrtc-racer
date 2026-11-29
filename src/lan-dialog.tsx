@@ -42,6 +42,23 @@ export function LanDialog({ ref, store, getSession }: LanSectionProps & {
   )
 }
 
+export function GuestLobby({ store, getSession }: LanSectionProps) {
+  const open = useSyncExternalStore(store.subscribe, () => store.getSnapshot().open)
+  const phase = useSyncExternalStore(store.subscribe, () => store.getSnapshot().pairing.phase)
+  if (!open) return null
+
+  return (
+    <section className={styles.guestLobby} aria-labelledby="lan-title">
+      <LanDialogBody store={store} getSession={getSession} />
+      {phase !== 'menu' && (
+        <button type="button" className={styles.guestLeave} onClick={() => void getSession()?.leave()}>
+          {phase === 'lobby' ? 'Lobby verlassen' : 'Beitritt abbrechen'}
+        </button>
+      )}
+    </section>
+  )
+}
+
 function LanNavigation({ store, getSession }: LanSectionProps) {
   const connectedWheel = useSyncExternalStore(store.subscribe, () => store.getSnapshot().pairing.phase === 'wheel')
   const inLobby = useSyncExternalStore(store.subscribe, () => !!store.getSnapshot().lobby)

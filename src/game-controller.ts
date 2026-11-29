@@ -14,7 +14,7 @@ type GameElements = {
   map: HTMLCanvasElement
   stage: HTMLElement
   help: HTMLDialogElement
-  lobby: HTMLDialogElement
+  lobby?: HTMLDialogElement
   stick: HTMLElement
   pedals: HTMLElement
 }
@@ -26,6 +26,7 @@ export class GameController {
 
   private readonly elements: GameElements
   private readonly gameView: ViewStore<GameView>
+  private readonly lanView: ViewStore<LanView>
   private readonly onHud: (hud: RaceHud) => void
   private readonly display: RaceDisplay
   private readonly minimap: Minimap
@@ -37,6 +38,7 @@ export class GameController {
   constructor(elements: GameElements, gameView: ViewStore<GameView>, onHud: (hud: RaceHud) => void, lanView: ViewStore<LanView>) {
     this.elements = elements
     this.gameView = gameView
+    this.lanView = lanView
     this.onHud = onHud
     this.display = new RaceDisplay(elements.stage)
     this.minimap = new Minimap(elements.map)
@@ -68,7 +70,7 @@ export class GameController {
       },
       wheelPause: paused => {
         if (paused && isDrivingPhase(this.phase)) this.pause()
-        else if (!paused && this.phase === 'paused' && !elements.help.open && !elements.lobby.open) {
+        else if (!paused && this.phase === 'paused' && !elements.help.open && !elements.lobby?.open) {
           this.race?.togglePause()
           this.display.focus()
         }
@@ -77,7 +79,7 @@ export class GameController {
     this.resetTouch = bindTouchControls(
       elements.stick,
       elements.pedals,
-      () => !elements.help.open && !elements.lobby.open && !this.view.race.waitingForLandscape && isDrivingPhase(this.phase),
+      () => !elements.help.open && !elements.lobby?.open && !this.view.race.waitingForLandscape && isDrivingPhase(this.phase),
       controls => this.race?.setTouchControls(controls),
       signal,
     )
@@ -95,7 +97,7 @@ export class GameController {
     try {
       this.race = new Race(this.elements.canvas, this.view.track, state => this.publishRace(state),
         () => this.lan.readWheelControls())
-      const thumbnails = this.race.thumbnails()
+      const thumbnails = this.lanView.getSnapshot().guestOnly ? {} : this.race.thumbnails()
       this.race.run()
       this.update({ thumbnails, status: 'ready', canRotateFullscreen: this.display.fullscreen.canRotate })
     } catch (error) {
@@ -163,6 +165,11 @@ export class GameController {
     this.display.focus()
   }
 
+  showJoinedRace() {
+    if (this.lan.keepsFullscreen && isDrivingPhase(this.phase) && !document.fullscreenElement) this.fullscreen()
+    else this.focusRace()
+  }
+
   requestLandscape() {
     void this.display.fullscreen.enter()
   }
@@ -219,7 +226,7 @@ export class GameController {
     window.addEventListener('pagehide', () => void this.lan.leave(), options)
     window.addEventListener('blur', () => this.blur(), options)
     window.addEventListener('keydown', event => {
-      if (help.open || lobby.open || this.view.race.waitingForLandscape) return
+      if (help.open || lobby?.open || this.view.race.waitingForLandscape) return
       if (!this.lan.inRace && event.key === 'Escape' && !event.repeat && (isDrivingPhase(this.phase) || this.phase === 'paused')) {
         event.preventDefault()
         if (this.phase === 'paused' && this.view.wheel === 'disconnected') this.update({ wheel: 'unpaired' })

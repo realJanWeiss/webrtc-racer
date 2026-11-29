@@ -44,7 +44,7 @@ function PairingChoice({ label, children, ...props }: Pick<ComponentProps<'butto
 
 export default function LanDialogContent({ store, getSession }: { store: ViewStore<LanView>; getSession: SessionLookup }) {
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot)
-  const { pairing, lobby, invitation } = view
+  const { pairing, lobby, invitation, guestOnly } = view
   const { phase } = pairing
   if (phase === 'wheel') {
     const session = getSession()
@@ -80,7 +80,8 @@ export default function LanDialogContent({ store, getSession }: { store: ViewSto
   const wheelInvite = !!invitation && isWheelInvitation(invitation)
   const status = !view.supported ? unsupported : view.status ??
     (wheelInvite ? 'Verbinde dieses Gerät als Lenkrad mit dem Spielbildschirm.'
-      : invitation ? acceptInvitation : lobby ? lobbyStatus(lobby) : initialStatus)
+      : invitation ? acceptInvitation : lobby ? lobbyStatus(lobby)
+        : guestOnly ? 'Öffne eine Einladung vom Gastgeber.' : initialStatus)
 
   return (
     <>
@@ -96,12 +97,15 @@ export default function LanDialogContent({ store, getSession }: { store: ViewSto
       <div id="lan-pairing" className={styles.lanPairing} hidden={!view.supported}>
         {phase === 'menu' && (
           <div id="pair-menu" className={styles.pairMenu}>
-            <PairingChoice id="pair-host" label="Spiel erstellen" hidden={!!invitation} onClick={() => getSession()?.pairing.hostGame()}>
-              Freunde einladen und die Strecke wählen
-            </PairingChoice>
-            <PairingChoice id="pair-join" label={wheelInvite ? 'Als Lenkrad verbinden' : 'Spiel beitreten'}
+            {!guestOnly && !invitation && (
+              <PairingChoice id="pair-host" label="Spiel erstellen" onClick={() => getSession()?.pairing.hostGame()}>
+                Freunde einladen und die Strecke wählen
+              </PairingChoice>
+            )}
+            <PairingChoice id="pair-join" label={wheelInvite ? 'Als Lenkrad verbinden' : guestOnly && !invitation ? 'Einladung öffnen' : 'Spiel beitreten'}
               onClick={() => getSession()?.joinFromButton()}>
-              {wheelInvite ? 'Antwortcode für den Spielbildschirm erstellen' : 'Eine Einladung scannen oder öffnen'}
+              {wheelInvite ? 'Antwortcode für den Spielbildschirm erstellen'
+                : invitation ? 'Antwortcode für den Gastgeber erstellen' : 'Eine Einladung scannen oder öffnen'}
             </PairingChoice>
           </div>
         )}

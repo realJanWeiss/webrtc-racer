@@ -1,8 +1,6 @@
-import { encodeLanMessage, wheelInvitePrefix, type ClientMessage, type ServerMessage, type WheelMessage } from './lan-protocol'
+import { encodeLanMessage, invitePrefix, wheelInvitePrefix, type ClientMessage, type ServerMessage, type WheelMessage } from './lan-protocol'
 import { answerInvite, createInvite, WebRtcPairingError, type WebRtcInvite, type WebRtcPairingOptions, type WebRtcPeer } from './webrtc-pairing'
 
-// The URL fragment travels between players and is never sent to the static host.
-export const invitePrefix = '#einladung='
 const replyPrefix = 'webrtc-racer1.'
 
 export function isWheelInvitation(url: string) {

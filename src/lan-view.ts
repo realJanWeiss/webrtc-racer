@@ -25,6 +25,7 @@ export type LanView = {
   track: TrackId
   starting: boolean
   controllerOnly: boolean
+  guestOnly: boolean
   wheelPhase: RacePhase
 }
 
@@ -36,6 +37,7 @@ export const initialLanView: LanView = {
   track: defaultTrackId,
   starting: false,
   controllerOnly: false,
+  guestOnly: false,
   wheelPhase: 'ready',
 }
 

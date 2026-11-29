@@ -4,6 +4,8 @@ import type { Impact, RiderPose } from './simulation.ts'
 
 export const snapshotInterval = 50
 export const minimumPlayers = 2
+// Invite fragments travel between players and are never sent to the static host.
+export const invitePrefix = '#einladung='
 export const wheelInvitePrefix = '#lenkrad='
 
 export function validateControls(controls: unknown): Controls | undefined {

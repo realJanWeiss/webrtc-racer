@@ -9,6 +9,16 @@
 
 .main { padding: 26px 0 20px; }
 
+.guestPage {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: radial-gradient(ellipse at top, #1b2c49, #0a101e 75%);
+}
+.guestLoad { width: min(100%, 470px); }
+.guestLoad p { margin-top: 10px; color: var(--muted); line-height: 1.45; }
+
 .selection { margin-top: 22px; }
 .selection h2 { display: flex; gap: 9px; align-items: center; font-size: 18px; letter-spacing: -.025em; margin: 0 0 11px; }
 .selection h2 svg { color: var(--accent); width: 18px; height: 18px; }

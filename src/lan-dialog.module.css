@@ -4,6 +4,12 @@
 
 dialog.lanDialog { width: min(470px, calc(100% - 24px)); max-height: 94dvh; padding: 0; overflow: hidden; }
 .lanDialog[open] { display: flex; flex-direction: column; }
+.guestLobby { width: min(100%, 430px); }
+.guestLobby .lanDialogBody { overflow: visible; padding: 0; }
+.guestLeave {
+  min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted);
+  text-decoration: underline; text-underline-offset: 3px;
+}
 .lanNav { display: flex; flex: none; align-items: center; padding: 6px 14px 2px; }
 .lanNav button {
   display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 8px;

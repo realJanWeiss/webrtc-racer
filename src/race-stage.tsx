@@ -110,15 +110,17 @@ function StageOverlay({ children, className, ...props }: ComponentProps<'div'>) 
   )
 }
 
-export function RaceStage({ gameView, hud, nodes, getGame, returnToTracks }: {
+export function RaceStage({ gameView, hud, nodes, guestOnly, hidden, getGame, returnToTracks }: {
   gameView: ViewStore<GameView>
   hud: ViewStore<RaceHud>
   nodes: StageRefs
+  guestOnly: boolean
+  hidden: boolean
   getGame: () => GameController | undefined
   returnToTracks: () => void
 }) {
   return (
-    <StageFrame gameView={gameView} nodes={nodes} getGame={getGame}>
+    <StageFrame gameView={gameView} nodes={nodes} hidden={hidden} getGame={getGame}>
       <canvas id="world" className={styles.world} ref={nodes.canvas} aria-label="3D-Ansicht des Rennens" />
       <div className={styles.screenShade} />
       <div className={styles.hud}>
@@ -134,7 +136,7 @@ export function RaceStage({ gameView, hud, nodes, getGame, returnToTracks }: {
           <div className={styles.timer}><Icon name="clock" /><RaceTime hud={hud} /></div>
         </div>
       </div>
-      <RaceIntro gameView={gameView} getGame={getGame} />
+      {!guestOnly && <RaceIntro gameView={gameView} getGame={getGame} />}
       <div className={styles.speedometer} aria-label="Geschwindigkeit">
         <SpeedNumber hud={hud} />
         <SpeedBars hud={hud} />
@@ -163,8 +165,9 @@ type RaceControlsProps = {
   getGame: () => GameController | undefined
 }
 
-function StageFrame({ gameView, nodes, getGame, children }: RaceControlsProps & {
+function StageFrame({ gameView, nodes, hidden, getGame, children }: RaceControlsProps & {
   nodes: StageRefs
+  hidden: boolean
   children: ReactNode
 }) {
   const { phase, waitingForLandscape: waiting } = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().race)
@@ -174,20 +177,21 @@ function StageFrame({ gameView, nodes, getGame, children }: RaceControlsProps & 
     return online && isDrivingPhase(race.phase)
   })
 
-  const previous = useRef({ phase, waiting })
+  const previous = useRef({ phase, waiting, hidden })
   useLayoutEffect(() => {
     const before = previous.current
-    previous.current = { phase, waiting }
+    previous.current = { phase, waiting, hidden }
+    if (before.hidden && !hidden) getGame()?.showJoinedRace()
     if (before.waiting && !waiting && isDrivingPhase(phase)) getGame()?.focusRace()
     if (before.phase === phase) return
     if (phase === 'racing' && before.phase === 'countdown') nodes.stage.current?.focus({ preventScroll: true })
     if ((phase === 'paused' || phase === 'finished') && !nodes.help.current?.open && document.hasFocus()) {
       nodes.continue.current?.focus({ preventScroll: true })
     }
-  }, [getGame, nodes, phase, waiting])
+  }, [getGame, nodes, phase, waiting, hidden])
 
   return (
-    <section ref={nodes.stage} className={styles.stage} aria-label="Motorradrennen" tabIndex={-1}
+    <section ref={nodes.stage} className={styles.stage} aria-label="Motorradrennen" tabIndex={-1} hidden={hidden}
       data-phase={phase} data-track={track} data-rotate={waiting ? '' : undefined}
       data-lan-driving={lanDriving ? '' : undefined}>
       {children}

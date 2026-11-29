@@ -2,6 +2,16 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const stage = (page: Page) => page.locator('section[data-phase][data-track]')
 
+async function expectGuestLobby(page: Page) {
+  const main = page.getByRole('main')
+  await expect(main.getByRole('region', { name: /LAN-Multiplayer|Antwort zeigen|Rennlobby/ })).toBeVisible()
+  await expect(main.locator('dialog')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Strecke wählen' })).toHaveCount(0)
+  await expect(page.locator('#start')).toHaveCount(0)
+  await expect(page.locator('#wheel')).toHaveCount(0)
+  await expect(stage(page)).toBeHidden()
+}
+
 async function accelerate(page: Page) {
   await page.keyboard.down('ArrowUp')
   try {
@@ -129,6 +139,8 @@ test('two riders pair by QR and pasted reply, race, and handle a disconnect', as
     const camera = await useQrCamera(guest, invitation)
     await guest.getByRole('button', { name: 'Einladung scannen' }).click()
     await expect(guest.getByRole('heading', { name: 'Antwort zeigen' })).toBeVisible()
+    await expectGuestLobby(guest)
+    await expect(guest).toHaveURL(/#einladung=/)
     expect(await camera.evaluate(state => state.active())).toBe(false)
     await camera.dispose()
 
@@ -148,6 +160,8 @@ test('two riders pair by QR and pasted reply, race, and handle a disconnect', as
     await host.getByRole('textbox', { name: 'Antwort des Gastes' }).fill(reply)
     await host.getByRole('button', { name: 'Antwort bestätigen' }).click()
     for (const page of [host, guest]) await expect(page.locator('#lan-roster li')).toHaveCount(2)
+    await expectGuestLobby(guest)
+    await expect(guest.getByRole('button', { name: 'Rennen starten' })).toBeHidden()
 
     await host.getByRole('combobox', { name: 'Strecke' }).selectOption('circuit')
     await host.getByRole('button', { name: 'Rennen starten' }).click()
@@ -156,18 +170,33 @@ test('two riders pair by QR and pasted reply, race, and handle a disconnect', as
       await expect(stage(page)).toHaveAttribute('data-track', 'circuit')
     }
     await guest.bringToFront()
+    await expect(stage(guest)).toBeVisible()
     await accelerate(guest)
 
     await host.bringToFront()
     await host.getByRole('button', { name: 'LAN-Rennen verlassen' }).click()
     await expect(guest.getByText('Die Verbindung zum Gastgeber wurde beendet.')).toBeVisible()
-    await expect(stage(guest)).toHaveAttribute('data-phase', 'ready')
+    await expectGuestLobby(guest)
+    await expect(guest.getByRole('button', { name: /Einladung öffnen/ })).toBeVisible()
   } finally {
     await guestContext.close()
   }
 })
 
 test('a phone stays out of fullscreen until the host starts the race', async ({ page: host, browser, baseURL }) => {
+  await host.addInitScript(() => {
+    const send = RTCDataChannel.prototype.send
+    RTCDataChannel.prototype.send = function (data: string) {
+      if (Reflect.get(window, 'finishGuestRace')) {
+        const message = JSON.parse(data)
+        if (message.type === 'snapshot' && message.phase === 'racing') {
+          for (const rider of message.riders) rider.finish = message.time
+          data = JSON.stringify(message)
+        }
+      }
+      send.call(this, data)
+    }
+  })
   await host.goto('./')
   await host.getByRole('button', { name: 'LAN-Multiplayer' }).click()
   await host.getByRole('button', { name: /Spiel erstellen/ }).click()
@@ -197,6 +226,8 @@ test('a phone stays out of fullscreen until the host starts the race', async ({ 
     })
     const guest = await guestContext.newPage()
     await guest.goto(invitation)
+    await expectGuestLobby(guest)
+    await expect(guest.getByRole('button', { name: /Spiel erstellen/ })).toHaveCount(0)
     await guest.getByRole('button', { name: /Spiel beitreten/ }).tap()
     await expect(guest.getByRole('heading', { name: 'Antwort zeigen' })).toBeVisible()
     await guest.getByText('Ohne Kamera verbinden').tap()
@@ -221,6 +252,12 @@ test('a phone stays out of fullscreen until the host starts the race', async ({ 
     await expect.poll(() => stage(guest).evaluate(node => document.fullscreenElement === node)).toBe(true)
     await expect.poll(fullscreenRequests).toBe(2)
     await expect.poll(landscapeRequests).toBe(2)
+
+    await host.evaluate(() => Reflect.set(window, 'finishGuestRace', true))
+    await guest.getByRole('button', { name: 'Zur LAN-Lobby' }).tap()
+    await expectGuestLobby(guest)
+    await expect(guest.getByRole('heading', { name: 'Rennlobby' })).toBeVisible()
+    await expect.poll(() => guest.evaluate(() => document.fullscreenElement === null)).toBe(true)
   } finally {
     await guestContext.close()
   }

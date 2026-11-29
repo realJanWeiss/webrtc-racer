@@ -2,8 +2,8 @@ import { createRef, lazy, Suspense, useEffect, useRef, useState, useSyncExternal
 import { isDrivingPhase, tracks, type TrackId } from './game-config'
 import type { GameController } from './game-controller'
 import { initialGameView, initialRaceHud, type GameView } from './game-view'
-import { LanDialog } from './lan-dialog'
-import { wheelInvitePrefix } from './lan-protocol'
+import { GuestLobby, LanDialog } from './lan-dialog'
+import { invitePrefix, wheelInvitePrefix } from './lan-protocol'
 import { initialLanView } from './lan-view'
 import { RaceStage } from './race-stage'
 import { HelpDialog } from './help-dialog'
@@ -25,7 +25,11 @@ export function GameApp() {
 function RaceApp() {
   const [gameView] = useState(() => createViewStore(initialGameView))
   const [hud] = useState(() => createViewStore(initialRaceHud))
-  const [lanView] = useState(() => createViewStore(initialLanView))
+  const [lanView] = useState(() => createViewStore({ ...initialLanView, guestOnly: location.hash.startsWith(invitePrefix) }))
+  const guestOnly = useSyncExternalStore(lanView.subscribe, () => lanView.getSnapshot().guestOnly)
+  const lobbyOpen = useSyncExternalStore(lanView.subscribe, () => lanView.getSnapshot().open)
+  const online = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().online)
+  const guestLobby = guestOnly && (lobbyOpen || !online)
   const stage = useRef<HTMLElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const map = useRef<HTMLCanvasElement>(null)
@@ -53,7 +57,7 @@ function RaceApp() {
           stick: stick.current!,
           pedals: pedals.current!,
           help: help.current!,
-          lobby: lobby.current!,
+          lobby: lobby.current ?? undefined,
         }, gameView, hud.publish, lanView)
         game.current = controller
         controller.mount()
@@ -90,23 +94,39 @@ function RaceApp() {
 
   return (
     <>
-      <header className={styles.topbar}>
+      {!guestOnly && <header className={styles.topbar}>
         <div className={styles.topbarInner}>
           <img className={styles.brand} src={`${import.meta.env.BASE_URL}webrtc-racer.svg`} width={246} height={44} alt="WebRTC racer" />
           <HeaderActions gameView={gameView} getGame={getGame} help={help} />
         </div>
-      </header>
-      <main className={styles.main}>
+      </header>}
+      <main className={guestLobby ? styles.guestPage : styles.main}>
         <RaceStage gameView={gameView} hud={hud} nodes={{ stage, canvas, map, stick, pedals, help, continue: continueButton }}
-          getGame={getGame} returnToTracks={() => void returnToTracks()} />
-        <TrackSelection gameView={gameView} cards={trackCards} selectTrack={selectTrack} />
-        <KeyboardBar />
+          guestOnly={guestOnly} hidden={guestLobby} getGame={getGame} returnToTracks={() => void returnToTracks()} />
+        {!guestOnly && <TrackSelection gameView={gameView} cards={trackCards} selectTrack={selectTrack} />}
+        {!guestOnly && <KeyboardBar />}
+        {guestLobby && <GuestLoadStatus gameView={gameView} />}
+        {guestLobby && <GuestLobby store={lanView} getSession={getLan} />}
+        {!guestOnly && <LanDialog ref={lobby} store={lanView} getSession={getLan} />}
       </main>
-      <LanDialog ref={lobby} store={lanView} getSession={getLan} />
       <HelpDialog ref={help} onClose={() => {
         if (gameView.getSnapshot().race.phase === 'paused') continueButton.current?.focus({ preventScroll: true })
       }} />
     </>
+  )
+}
+
+function GuestLoadStatus({ gameView }: { gameView: ViewStore<GameView> }) {
+  const status = useSyncExternalStore(gameView.subscribe, () => gameView.getSnapshot().status)
+  if (status === 'ready') return null
+  return (
+    <section aria-labelledby="guest-load-title" className={styles.guestLoad}>
+      <h1 id="guest-load-title">LAN-Multiplayer</h1>
+      {status === 'loading' ? <p role="status">Spiel wird geladen …</p> : (
+        <p role="alert">{status === 'load-failed' ? 'Das Spiel konnte nicht geladen werden. Lade die Seite neu.'
+          : 'Die 3D-Ansicht benötigt WebGL 2. Aktiviere die Hardwarebeschleunigung oder öffne das Spiel in einem anderen Browser.'}</p>
+      )}
+    </section>
   )
 }
 
