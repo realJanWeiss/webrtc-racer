@@ -146,8 +146,8 @@ export class LanPairing {
         },
       })
       this.pending = peer = host
-      const reply = await host.reply(text)
-      if (this.pending === host) this.events.change({ phase: 'code', role: 'guest', text: reply })
+      const { urlToken, qrText } = await host.reply(text)
+      if (this.pending === host) this.events.change({ phase: 'code', role: 'guest', text: urlToken, qrText })
     } catch (error) {
       if (this.pending !== peer) return
       this.closePending()
@@ -159,7 +159,7 @@ export class LanPairing {
     const peer = this.pending
     if (!peer) return
     try {
-      await peer.accept(text, () => {
+      await peer.accept(text, Boolean(this.host), () => {
         if (this.pending === peer) this.events.change({ phase: 'connecting' })
       })
     } catch (error) {

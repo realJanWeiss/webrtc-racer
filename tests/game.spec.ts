@@ -145,6 +145,21 @@ interactionTest.describe('touch controls', () => {
 })
 
 interactionTest('two riders pair by QR and pasted reply, race, and handle a disconnect', async ({ page: host, browser, baseURL }) => {
+  await host.addInitScript(() => {
+    const send = RTCDataChannel.prototype.send
+    RTCDataChannel.prototype.send = function (data: string) {
+      const { type, sequence } = JSON.parse(data)
+      if (type === 'snapshot') {
+        if (sequence === 0 && this.label === 'webrtc-pairing' && this.ordered && this.maxRetransmits === null) {
+          performance.mark('initial-snapshot')
+        }
+        if (sequence > 0 && this.label === 'webrtc-racer-positions' && !this.ordered && this.maxRetransmits === 0) {
+          performance.mark('routine-snapshot')
+        }
+      }
+      send.call(this, data)
+    }
+  })
   const viewport = { width: 900, height: 600 }
   await host.setViewportSize(viewport)
   const guestContext = await browser.newContext({ baseURL, viewport })
@@ -194,6 +209,8 @@ interactionTest('two riders pair by QR and pasted reply, race, and handle a disc
       await expect(stage(page)).toHaveAttribute('data-phase', 'racing', { timeout: 20_000 })
       await expect(stage(page)).toHaveAttribute('data-track', 'circuit')
     }
+    await expect.poll(() => host.evaluate(() => performance.getEntriesByName('initial-snapshot').length)).toBeGreaterThan(0)
+    await expect.poll(() => host.evaluate(() => performance.getEntriesByName('routine-snapshot').length)).toBeGreaterThan(0)
     await guest.bringToFront()
     await expect(stage(guest)).toBeVisible()
     await accelerate(guest)

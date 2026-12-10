@@ -9,7 +9,8 @@ export type PairingState =
   | { phase: 'connecting' }
   | { phase: 'guest-entry' | 'invite-error'; error?: string }
   | { phase: 'preparing'; role: PairingRole }
-  | { phase: 'code'; role: PairingRole; text: string }
+  | { phase: 'code'; role: 'host'; text: string }
+  | { phase: 'code'; role: 'guest'; text: string; qrText: string }
 
 export const lanFailure = 'Verbindung fehlgeschlagen. Verwende dasselbe LAN ohne Gäste-Isolation, erlaube den lokalen Netzwerkzugriff und erstelle eine neue Einladung.'
 export const pairingError = (error: unknown) => error instanceof Error ? error.message : lanFailure

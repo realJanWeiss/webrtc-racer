@@ -1,6 +1,6 @@
 export async function scanQrCode(video: HTMLVideoElement, signal: AbortSignal, onPreview: () => void) {
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     audio: false,
   })
   let stopped = false
@@ -29,9 +29,11 @@ export async function scanQrCode(video: HTMLVideoElement, signal: AbortSignal, o
       }
       function read() {
         try {
-          if (video.readyState >= 2 && video.videoWidth) {
-            canvas.width = video.videoWidth
-            canvas.height = video.videoHeight
+          if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+              canvas.width = video.videoWidth
+              canvas.height = video.videoHeight
+            }
             ctx.drawImage(video, 0, 0)
             const frame = ctx.getImageData(0, 0, canvas.width, canvas.height)
             const code = decode(frame.data, frame.width, frame.height, { inversionAttempts: 'dontInvert' })

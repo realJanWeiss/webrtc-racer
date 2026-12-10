@@ -1,7 +1,7 @@
 import { encodeLanMessage, invitePrefix, wheelInvitePrefix, type ClientMessage, type ServerMessage, type WheelMessage } from './lan-protocol'
-import { answerInvite, createInvite, WebRtcPairingError, type WebRtcInvite, type WebRtcPairingOptions, type WebRtcPeer } from 'webrtc-serverless-pairing'
+import { answerInvite, createInvite, WebRtcPairingError, type WebRtcChannel, type WebRtcInvite, type WebRtcPairingOptions, type WebRtcPeer } from 'webrtc-serverless-pairing'
 
-const replyPrefix = 'webrtc-racer1.'
+const snapshotChannelName = 'webrtc-racer-positions'
 
 export function isWheelInvitation(url: string) {
   return new URL(url.trim(), location.href).hash.startsWith(wheelInvitePrefix)
@@ -18,6 +18,8 @@ const pairingErrors: Record<WebRtcPairingError['code'], string> = {
   'no-candidates': 'Keine LAN-Adresse gefunden. Erlaube dem Browser den Zugriff auf das lokale Netzwerk.',
   'connection-timeout': 'Zeitüberschreitung beim Verbinden.',
   'connection-failed': 'Verbindung fehlgeschlagen.',
+  'channel-failed': 'Der Datenkanal konnte nicht geöffnet werden.',
+  'channel-timeout': 'Zeitüberschreitung beim Öffnen des Datenkanals.',
 }
 
 function localizePairingError(error: unknown) {
@@ -36,13 +38,12 @@ export class LanPeer {
   private readonly events: PeerEvents
   private invitation?: WebRtcInvite
   private peer?: WebRtcPeer
+  private snapshots?: WebRtcChannel
 
   constructor(events: PeerEvents) {
     this.events = events
     this.options = {
       signal: this.stopped.signal,
-      reliableChannel: 'webrtc-racer',
-      unreliableChannel: 'webrtc-racer-positions',
       onMessage: events.message,
       onLost: events.lost,
     }
@@ -52,7 +53,7 @@ export class LanPeer {
     const invitation = await createInvite(this.options).catch(error => { throw localizePairingError(error) })
     this.invitation = invitation
     const url = new URL(location.href)
-    url.hash = prefix + invitation.code
+    url.hash = prefix + invitation.urlToken
     return url.href
   }
 
@@ -60,22 +61,30 @@ export class LanPeer {
     const { hash } = new URL(text.trim(), location.href)
     const prefix = hash.startsWith(wheelInvitePrefix) ? wheelInvitePrefix : invitePrefix
     if (!hash.startsWith(prefix)) throw new Error(pairingErrors['invalid-invite'])
-    const answer = await answerInvite(hash.slice(prefix.length), this.options).catch(error => {
+    const options: WebRtcPairingOptions = prefix === wheelInvitePrefix ? this.options : {
+      ...this.options,
+      onChannel: channel => {
+        if (channel.name === snapshotChannelName && channel.delivery === 'unreliable') {
+          channel.onMessage = this.events.message
+        } else {
+          channel.close()
+        }
+      },
+    }
+    const answer = await answerInvite(hash.slice(prefix.length), options).catch(error => {
       throw localizePairingError(error)
     })
     void answer.waitForPeer().then(peer => this.open(peer), () => {
       if (!this.stopped.signal.aborted) this.events.lost()
     })
-    return replyPrefix + answer.code
+    return { urlToken: answer.urlToken, qrText: answer.qrText }
   }
 
-  async accept(text: string, onConnecting: () => void) {
-    const answer = text.trim()
-    if (!answer.startsWith(replyPrefix)) throw new Error(pairingErrors['invalid-code'])
+  async accept(text: string, sendSnapshots: boolean, onConnecting: () => void) {
     if (!this.invitation) throw new Error(pairingErrors.closed)
     let peer: WebRtcPeer
     try {
-      peer = await this.invitation.acceptAnswer(answer.slice(replyPrefix.length), { onConnecting })
+      peer = await this.invitation.acceptAnswer(text, { onConnecting })
     } catch (error) {
       if (error instanceof WebRtcPairingError && (error.code === 'connection-failed' || error.code === 'connection-timeout')) {
         if (!this.stopped.signal.aborted) this.events.lost()
@@ -84,13 +93,15 @@ export class LanPeer {
       throw localizePairingError(error)
     }
     this.open(peer)
+    if (sendSnapshots && !this.stopped.signal.aborted) void this.openSnapshotChannel(peer)
   }
 
   send(message: ClientMessage | ServerMessage | WheelMessage) {
     if (!this.peer) return
     const routine = message.type === 'snapshot' && message.sequence > 0 && message.phase !== 'finished'
-    const result = this.peer.send(encodeLanMessage(message), routine ? 'unreliable' : 'reliable')
-    if (result === 'backpressure') {
+    const data = encodeLanMessage(message)
+    if (routine && this.snapshots && this.snapshots.send(data) !== 'not-open') return
+    if (this.peer.send(data) === 'backpressure') {
       this.close()
       this.events.lost()
     }
@@ -99,6 +110,18 @@ export class LanPeer {
   close() {
     this.stopped.abort()
     this.peer?.close()
+  }
+
+  private async openSnapshotChannel(peer: WebRtcPeer) {
+    try {
+      const channel = await peer.openChannel(snapshotChannelName, {
+        delivery: 'unreliable',
+        onClose: () => { this.snapshots = undefined },
+      })
+      if (!this.stopped.signal.aborted) this.snapshots = channel
+    } catch {
+      // The default channel can still carry snapshots if the optional channel fails to open.
+    }
   }
 
   private open(peer: WebRtcPeer) {

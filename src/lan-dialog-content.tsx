@@ -153,6 +153,7 @@ const PairingScreen = memo(function PairingScreen({ state, supported, getSession
 
   const { phase } = state
   const text = phase === 'code' ? state.text : undefined
+  const qrText = phase === 'code' && state.role === 'guest' ? state.qrText : text
   const isHost = 'role' in state && state.role === 'host'
   const canReadCode = phase === 'guest-entry' || (phase === 'code' && isHost)
   const manualCopy = screen.kind === 'manual-copy'
@@ -167,14 +168,15 @@ const PairingScreen = memo(function PairingScreen({ state, supported, getSession
   }, [])
 
   useEffect(() => {
-    if (!text) return
+    if (!qrText) return
     let obsolete = false
     async function drawQr(code: string) {
       try {
         const { toCanvas } = await import('qrcode')
         const node = canvas.current
         if (obsolete || !node) return
-        await toCanvas(node, code, { errorCorrectionLevel: 'L', margin: 4, scale: 5 })
+        const data = isHost ? code : [{ data: code, mode: 'alphanumeric' as const }]
+        await toCanvas(node, data, { errorCorrectionLevel: 'L', margin: 4, scale: 5 })
         if (obsolete) return
         node.style.removeProperty('width')
         node.style.removeProperty('height')
@@ -185,9 +187,9 @@ const PairingScreen = memo(function PairingScreen({ state, supported, getSession
         setQrStatus('too-large')
       }
     }
-    void drawQr(text)
+    void drawQr(qrText)
     return () => { obsolete = true }
-  }, [text])
+  }, [isHost, qrText])
 
   useLayoutEffect(() => {
     if (!entering && !manualCopy) return
@@ -321,7 +323,7 @@ function describePairing(state: PairingScreenState, screen: CodeScreen): { title
       title: host ? 'Antwort scannen' : 'Einladung scannen',
       step: host ? pairingStep('host', 2) : pairingStep('guest', 1),
       hint: !screen.preview ? 'Erlaube den Kamerazugriff, um den QR-Code zu scannen.' : host
-        ? 'Richte die Kamera auf den Antwortcode deines Gastes.'
+        ? 'Halte den ganzen Antwortcode möglichst groß und ruhig ins Kamerabild.'
         : 'Richte die Kamera auf den Einladungscode des Gastgebers.',
     }
   }
