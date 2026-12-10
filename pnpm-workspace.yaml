@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - webrtc-serverless-pairing@0.1.0-alpha.0

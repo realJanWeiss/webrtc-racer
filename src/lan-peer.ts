@@ -1,5 +1,5 @@
 import { encodeLanMessage, invitePrefix, wheelInvitePrefix, type ClientMessage, type ServerMessage, type WheelMessage } from './lan-protocol'
-import { answerInvite, createInvite, WebRtcPairingError, type WebRtcInvite, type WebRtcPairingOptions, type WebRtcPeer } from './webrtc-pairing'
+import { answerInvite, createInvite, WebRtcPairingError, type WebRtcInvite, type WebRtcPairingOptions, type WebRtcPeer } from 'webrtc-serverless-pairing'
 
 const replyPrefix = 'webrtc-racer1.'
 

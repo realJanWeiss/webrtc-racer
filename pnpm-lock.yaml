@@ -23,6 +23,9 @@ importers:
       three:
         specifier: ^0.187.0
         version: 0.187.0
+      webrtc-serverless-pairing:
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0
     devDependencies:
       '@playwright/test':
         specifier: ^1.65.1
@@ -634,6 +637,9 @@ packages:
       yaml:
         optional: true
 
+  webrtc-serverless-pairing@0.1.0-alpha.0:
+    resolution: {integrity: sha512-x2aYGGRBdVm613s813N6OjjCRNjx3xxsyQh90CsszpsPAX99kMhe/FrxWv8P2AsXvgZlN4nvVpn3Q1fYZfGTtQ==}
+
   which-module@2.0.1:
     resolution: {integrity: sha512-iBdZ57RDvnOR9AGBhML2vFZf7h8vmBjhoaZqODJBFWHVtKkDmKuHai3cx5PgVMrX5YDNp27AofYbAwctSS+vhQ==}
 
@@ -1072,6 +1078,8 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.6
       fsevents: 2.3.3
+
+  webrtc-serverless-pairing@0.1.0-alpha.0: {}
 
   which-module@2.0.1: {}
 
